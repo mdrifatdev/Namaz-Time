@@ -1,1 +1,22 @@
-aW1wb3J0ICdwYWNrYWdlOmZsdXR0ZXJfbG9jYWxfbm90aWZpY2F0aW9ucy9mbHV0dGVyX2xvY2FsX25vdGlmaWNhdGlvbnMuZGFydCc7CmltcG9ydCAncGFja2FnZTpmbHV0dGVyX3Rlc3QvZmx1dHRlcl90ZXN0LmRhcnQnOwppbXBvcnQgJ3BhY2thZ2U6bmFtYXp0aW1lL3NlcnZpY2VzL25vdGlmaWNhdGlvbl9zZXJ2aWNlLmRhcnQnOwoKLy8vIFJlZ3Jlc3Npb24gdGVzdHMgZm9yIHRoZSB2MS4wLjAgbGF1bmNoIGNyYXNoOiBvbiBhIGZyZXNoIGluc3RhbGwgdGhlCi8vLyBleGFjdC1hbGFybSBwZXJtaXNzaW9uIGlzIG5vdCBncmFudGVkIHlldCwgc28gc2NoZWR1bGluZyBtdXN0IGZhbGwgYmFjawovLy8gdG8gaW5leGFjdCBhbGFybXMgaW5zdGVhZCBvZiB0aHJvd2luZyAiRXhhY3QgYWxhcm1zIGFyZSBub3QgcGVybWl0dGVkIi4Kdm9pZCBtYWluKCkgewogIHRlc3QoJ2V4YWN0IGFsYXJtcyBwZXJtaXR0ZWQgLT4gZXhhY3RBbGxvd1doaWxlSWRsZScsICgpIHsKICAgIGV4cGVjdCgKICAgICAgTm90aWZpY2F0aW9uU2VydmljZS5zY2hlZHVsZU1vZGVGb3IodHJ1ZSksCiAgICAgIEFuZHJvaWRTY2hlZHVsZU1vZGUuZXhhY3RBbGxvd1doaWxlSWRsZSwKICAgICk7CiAgfSk7CgogIHRlc3QoJ2V4YWN0IGFsYXJtcyBOT1QgcGVybWl0dGVkIC0+IGluZXhhY3RBbGxvd1doaWxlSWRsZScsICgpIHsKICAgIGV4cGVjdCgKICAgICAgTm90aWZpY2F0aW9uU2VydmljZS5zY2hlZHVsZU1vZGVGb3IoZmFsc2UpLAogICAgICBBbmRyb2lkU2NoZWR1bGVNb2RlLmluZXhhY3RBbGxvd1doaWxlSWRsZSwKICAgICk7CiAgfSk7Cn0K
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:namaztime/services/notification_service.dart';
+
+/// Regression tests for the v1.0.0 launch crash: on a fresh install the
+/// exact-alarm permission is not granted yet, so scheduling must fall back
+/// to inexact alarms instead of throwing "Exact alarms are not permitted".
+void main() {
+  test('exact alarms permitted -> exactAllowWhileIdle', () {
+    expect(
+      NotificationService.scheduleModeFor(true),
+      AndroidScheduleMode.exactAllowWhileIdle,
+    );
+  });
+
+  test('exact alarms NOT permitted -> inexactAllowWhileIdle', () {
+    expect(
+      NotificationService.scheduleModeFor(false),
+      AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+  });
+}

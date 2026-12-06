@@ -1,1 +1,110 @@
-aW1wb3J0ICdwYWNrYWdlOmZsdXR0ZXIvbWF0ZXJpYWwuZGFydCc7CgppbXBvcnQgJ21vZGVscy9wcmF5ZXIuZGFydCc7CmltcG9ydCAnc2VydmljZXMvbGl2ZV9ub3RpZmljYXRpb25fc2VydmljZS5kYXJ0JzsKaW1wb3J0ICdzZXJ2aWNlcy9ub3RpZmljYXRpb25fc2VydmljZS5kYXJ0JzsKaW1wb3J0ICdzZXJ2aWNlcy9wcmF5ZXJfc3RvcmUuZGFydCc7CmltcG9ydCAndWkvaG9tZV9wYWdlLmRhcnQnOwoKdm9pZCBtYWluKCkgYXN5bmMgewogIFdpZGdldHNGbHV0dGVyQmluZGluZy5lbnN1cmVJbml0aWFsaXplZCgpOwogIC8vIFN0YXJ0dXAgb3JkZXIgbWF0dGVycywgYW5kIG5vIHNlcnZpY2UgZmFpbHVyZSBtYXkgc3RvcCB0aGUgYXBwIGZyb20KICAvLyBvcGVuaW5nICh2MS4wLjAgY3Jhc2hlZCBvbiBmaXJzdCBsYXVuY2g6IHNjaGVkdWxlQWxsIHJhbiBCRUZPUkUgdGhlCiAgLy8gZXhhY3QtYWxhcm0gcGVybWlzc2lvbiB3YXMgcmVxdWVzdGVkLCBhbmQgc2NoZWR1bGluZyBleGFjdCBhbGFybXMKICAvLyB3aXRob3V0IHRoYXQgcGVybWlzc2lvbiB0aHJvd3MgIkV4YWN0IGFsYXJtcyBhcmUgbm90IHBlcm1pdHRlZCIpLgogIC8vIFNvOiBwZXJtaXNzaW9ucyBmaXJzdCwgdGhlbiBzY2hlZHVsZSwgZXZlcnl0aGluZyBndWFyZGVkLgogIHRyeSB7CiAgICBhd2FpdCBOb3RpZmljYXRpb25TZXJ2aWNlLmluaXQoKTsKICB9IGNhdGNoIChfKSB7CiAgICAvLyBOb3RpZmljYXRpb25zIGFyZSBiZXN0LWVmZm9ydDsgdGhlIGFwcCBtdXN0IHN0aWxsIG9wZW4uCiAgfQogIHRyeSB7CiAgICBhd2FpdCBOb3RpZmljYXRpb25TZXJ2aWNlLnJlcXVlc3RQZXJtaXNzaW9ucygpOwogIH0gY2F0Y2ggKF8pIHt9CiAgUHJheWVyU2V0dGluZ3Mgc2V0dGluZ3M7CiAgdHJ5IHsKICAgIHNldHRpbmdzID0gYXdhaXQgUHJheWVyU3RvcmUubG9hZCgpOwogIH0gY2F0Y2ggKF8pIHsKICAgIHNldHRpbmdzID0gZGVmYXVsdFNldHRpbmdzKCk7CiAgfQogIHRyeSB7CiAgICBhd2FpdCBOb3RpZmljYXRpb25TZXJ2aWNlLnNjaGVkdWxlQWxsKHNldHRpbmdzKTsKICB9IGNhdGNoIChfKSB7fQogIHRyeSB7CiAgICBMaXZlTm90aWZpY2F0aW9uU2VydmljZS5pbml0KCk7CiAgICBpZiAoYXdhaXQgUHJheWVyU3RvcmUubG9hZExpdmVFbmFibGVkKCkpIHsKICAgICAgYXdhaXQgTGl2ZU5vdGlmaWNhdGlvblNlcnZpY2Uuc3RhcnQoKTsKICAgIH0KICB9IGNhdGNoIChfKSB7fQogIHJ1bkFwcChjb25zdCBOYW1helRpbWVBcHAoKSk7Cn0KCi8vLyBSdW5zIGhlYWRsZXNzbHkgd2hlbiB0aGUgcGhvbmUgYm9vdHMgKHNlZSBCb290UmVjZWl2ZXIgaW4gQW5kcm9pZE1hbmlmZXN0KToKLy8vIHJlLXNjaGVkdWxlcyB0aGUgZGFpbHkgcmVtaW5kZXJzIGFuZCByZXN0YXJ0cyB0aGUgbGl2ZSBub3RpZmljYXRpb24KLy8vIGlmIGl0IHdhcyBvbiwgc28gcmVtaW5kZXJzIGtlZXAgd29ya2luZyBhZnRlciBhIHJlYm9vdC4KQHByYWdtYSgndm06ZW50cnktcG9pbnQnKQpGdXR1cmU8dm9pZD4gYm9vdFJlc2NoZWR1bGUoKSBhc3luYyB7CiAgV2lkZ2V0c0ZsdXR0ZXJCaW5kaW5nLmVuc3VyZUluaXRpYWxpemVkKCk7CiAgdHJ5IHsKICAgIGF3YWl0IE5vdGlmaWNhdGlvblNlcnZpY2UuaW5pdCgpOwogICAgZmluYWwgc2V0dGluZ3MgPSBhd2FpdCBQcmF5ZXJTdG9yZS5sb2FkKCk7CiAgICBhd2FpdCBOb3RpZmljYXRpb25TZXJ2aWNlLnNjaGVkdWxlQWxsKHNldHRpbmdzKTsKICAgIGlmIChhd2FpdCBQcmF5ZXJTdG9yZS5sb2FkTGl2ZUVuYWJsZWQoKSkgewogICAgICBhd2FpdCBMaXZlTm90aWZpY2F0aW9uU2VydmljZS5zdGFydCgpOwogICAgfQogIH0gY2F0Y2ggKF8pIHsKICAgIC8vIEEgZmFpbGVkIHJlLXNjaGVkdWxlIGFmdGVyIGJvb3QgbXVzdCBuZXZlciBjcmFzaCB0aGUgaGVhZGxlc3MgdGFzay4KICB9Cn0KCmNsYXNzIE5hbWF6VGltZUFwcCBleHRlbmRzIFN0YXRlbGVzc1dpZGdldCB7CiAgY29uc3QgTmFtYXpUaW1lQXBwKHtzdXBlci5rZXl9KTsKCiAgc3RhdGljIGNvbnN0IF9zZWVkID0gQ29sb3IoMHhGRjBGNzY2RSk7IC8vIERlZXAgdGVhbC4KCiAgQG92ZXJyaWRlCiAgV2lkZ2V0IGJ1aWxkKEJ1aWxkQ29udGV4dCBjb250ZXh0KSB7CiAgICBmaW5hbCBsaWdodFNjaGVtZSA9IENvbG9yU2NoZW1lLmZyb21TZWVkKAogICAgICBzZWVkQ29sb3I6IF9zZWVkLAogICAgICBicmlnaHRuZXNzOiBCcmlnaHRuZXNzLmxpZ2h0LAogICAgKTsKICAgIGZpbmFsIGRhcmtTY2hlbWUgPSBDb2xvclNjaGVtZS5mcm9tU2VlZCgKICAgICAgc2VlZENvbG9yOiBfc2VlZCwKICAgICAgYnJpZ2h0bmVzczogQnJpZ2h0bmVzcy5kYXJrLAogICAgKTsKICAgIGZpbmFsIGNhcmRTaGFwZSA9IFJvdW5kZWRSZWN0YW5nbGVCb3JkZXIoCiAgICAgIGJvcmRlclJhZGl1czogQm9yZGVyUmFkaXVzLmNpcmN1bGFyKDI4KSwKICAgICk7CiAgICByZXR1cm4gTWF0ZXJpYWxBcHAoCiAgICAgIHRpdGxlOiAnTmFtYXogVGltZScsCiAgICAgIGRlYnVnU2hvd0NoZWNrZWRNb2RlQmFubmVyOiBmYWxzZSwKICAgICAgdGhlbWU6IFRoZW1lRGF0YSgKICAgICAgICB1c2VNYXRlcmlhbDM6IHRydWUsCiAgICAgICAgY29sb3JTY2hlbWU6IGxpZ2h0U2NoZW1lLAogICAgICAgIGNhcmRUaGVtZTogQ2FyZFRoZW1lRGF0YShzaGFwZTogY2FyZFNoYXBlKSwKICAgICAgICBmaWxsZWRCdXR0b25UaGVtZTogRmlsbGVkQnV0dG9uVGhlbWVEYXRhKAogICAgICAgICAgc3R5bGU6IEZpbGxlZEJ1dHRvbi5zdHlsZUZyb20oCiAgICAgICAgICAgIHNoYXBlOiBSb3VuZGVkUmVjdGFuZ2xlQm9yZGVyKAogICAgICAgICAgICAgIGJvcmRlclJhZGl1czogQm9yZGVyUmFkaXVzLmNpcmN1bGFyKDIwKSwKICAgICAgICAgICAgKSwKICAgICAgICAgICAgcGFkZGluZzogY29uc3QgRWRnZUluc2V0cy5zeW1tZXRyaWMoaG9yaXpvbnRhbDogMjAsIHZlcnRpY2FsOiAxNCksCiAgICAgICAgICApLAogICAgICAgICksCiAgICAgICksCiAgICAgIGRhcmtUaGVtZTogVGhlbWVEYXRhKAogICAgICAgIHVzZU1hdGVyaWFsMzogdHJ1ZSwKICAgICAgICBjb2xvclNjaGVtZTogZGFya1NjaGVtZSwKICAgICAgICBjYXJkVGhlbWU6IENhcmRUaGVtZURhdGEoc2hhcGU6IGNhcmRTaGFwZSksCiAgICAgICAgZmlsbGVkQnV0dG9uVGhlbWU6IEZpbGxlZEJ1dHRvblRoZW1lRGF0YSgKICAgICAgICAgIHN0eWxlOiBGaWxsZWRCdXR0b24uc3R5bGVGcm9tKAogICAgICAgICAgICBzaGFwZTogUm91bmRlZFJlY3RhbmdsZUJvcmRlcigKICAgICAgICAgICAgICBib3JkZXJSYWRpdXM6IEJvcmRlclJhZGl1cy5jaXJjdWxhcigyMCksCiAgICAgICAgICAgICksCiAgICAgICAgICAgIHBhZGRpbmc6IGNvbnN0IEVkZ2VJbnNldHMuc3ltbWV0cmljKGhvcml6b250YWw6IDIwLCB2ZXJ0aWNhbDogMTQpLAogICAgICAgICAgKSwKICAgICAgICApLAogICAgICApLAogICAgICBob21lOiBjb25zdCBIb21lUGFnZSgpLAogICAgKTsKICB9Cn0K
+import 'package:flutter/material.dart';
+
+import 'models/prayer.dart';
+import 'services/live_notification_service.dart';
+import 'services/notification_service.dart';
+import 'services/prayer_store.dart';
+import 'ui/home_page.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Startup order matters, and no service failure may stop the app from
+  // opening (v1.0.0 crashed on first launch: scheduleAll ran BEFORE the
+  // exact-alarm permission was requested, and scheduling exact alarms
+  // without that permission throws "Exact alarms are not permitted").
+  // So: permissions first, then schedule, everything guarded.
+  try {
+    await NotificationService.init();
+  } catch (_) {
+    // Notifications are best-effort; the app must still open.
+  }
+  try {
+    await NotificationService.requestPermissions();
+  } catch (_) {}
+  PrayerSettings settings;
+  try {
+    settings = await PrayerStore.load();
+  } catch (_) {
+    settings = defaultSettings();
+  }
+  try {
+    await NotificationService.scheduleAll(settings);
+  } catch (_) {}
+  try {
+    LiveNotificationService.init();
+    if (await PrayerStore.loadLiveEnabled()) {
+      await LiveNotificationService.start();
+    }
+  } catch (_) {}
+  runApp(const NamazTimeApp());
+}
+
+/// Runs headlessly when the phone boots (see BootReceiver in AndroidManifest):
+/// re-schedules the daily reminders and restarts the live notification
+/// if it was on, so reminders keep working after a reboot.
+@pragma('vm:entry-point')
+Future<void> bootReschedule() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  try {
+    await NotificationService.init();
+    final settings = await PrayerStore.load();
+    await NotificationService.scheduleAll(settings);
+    if (await PrayerStore.loadLiveEnabled()) {
+      await LiveNotificationService.start();
+    }
+  } catch (_) {
+    // A failed re-schedule after boot must never crash the headless task.
+  }
+}
+
+class NamazTimeApp extends StatelessWidget {
+  const NamazTimeApp({super.key});
+
+  static const _seed = Color(0xFF0F766E); // Deep teal.
+
+  @override
+  Widget build(BuildContext context) {
+    final lightScheme = ColorScheme.fromSeed(
+      seedColor: _seed,
+      brightness: Brightness.light,
+    );
+    final darkScheme = ColorScheme.fromSeed(
+      seedColor: _seed,
+      brightness: Brightness.dark,
+    );
+    final cardShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(28),
+    );
+    return MaterialApp(
+      title: 'Namaz Time',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: lightScheme,
+        cardTheme: CardThemeData(shape: cardShape),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          ),
+        ),
+      ),
+      darkTheme: ThemeData(
+        useMaterial3: true,
+        colorScheme: darkScheme,
+        cardTheme: CardThemeData(shape: cardShape),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(20),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          ),
+        ),
+      ),
+      home: const HomePage(),
+    );
+  }
+}

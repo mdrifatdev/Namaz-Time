@@ -1,1 +1,142 @@
-aW1wb3J0ICdwYWNrYWdlOmZsdXR0ZXJfbG9jYWxfbm90aWZpY2F0aW9ucy9mbHV0dGVyX2xvY2FsX25vdGlmaWNhdGlvbnMuZGFydCc7CmltcG9ydCAncGFja2FnZTpmbHV0dGVyX3RpbWV6b25lL2ZsdXR0ZXJfdGltZXpvbmUuZGFydCc7CmltcG9ydCAncGFja2FnZTp0aW1lem9uZS9kYXRhL2xhdGVzdF9hbGwuZGFydCcgYXMgdHpfZGF0YTsKaW1wb3J0ICdwYWNrYWdlOnRpbWV6b25lL3RpbWV6b25lLmRhcnQnIGFzIHR6OwoKaW1wb3J0ICcuLi9tb2RlbHMvcHJheWVyLmRhcnQnOwoKLy8vIERhaWx5IHJlbWluZGVyIG5vdGlmaWNhdGlvbnM6IG9uZSBwZXIgcHJheWVyLCBmaXJpbmcgZXZlcnkgZGF5IGF0Ci8vLyAocHJheWVyIHRpbWUgbWludXMgdGhlIHByYXllcuKAmXMgcmVtaW5kZXIgb2Zmc2V0KS4KY2xhc3MgTm90aWZpY2F0aW9uU2VydmljZSB7CiAgc3RhdGljIGZpbmFsIEZsdXR0ZXJMb2NhbE5vdGlmaWNhdGlvbnNQbHVnaW4gX3BsdWdpbiA9CiAgICAgIEZsdXR0ZXJMb2NhbE5vdGlmaWNhdGlvbnNQbHVnaW4oKTsKCiAgc3RhdGljIGNvbnN0IFN0cmluZyBfY2hhbm5lbElkID0gJ25hbWF6X3JlbWluZGVycyc7CiAgc3RhdGljIGJvb2wgX2luaXRpYWxpemVkID0gZmFsc2U7CgogIC8vLyBNdXN0IGJlIGNhbGxlZCBvbmNlIGJlZm9yZSBzY2hlZHVsaW5nLiBTYWZlIHRvIGNhbGwgYWdhaW4uCiAgc3RhdGljIEZ1dHVyZTx2b2lkPiBpbml0KCkgYXN5bmMgewogICAgaWYgKF9pbml0aWFsaXplZCkgcmV0dXJuOwogICAgdHpfZGF0YS5pbml0aWFsaXplVGltZVpvbmVzKCk7CiAgICB0cnkgewogICAgICBmaW5hbCBpbmZvID0gYXdhaXQgRmx1dHRlclRpbWV6b25lLmdldExvY2FsVGltZXpvbmUoKTsKICAgICAgdHouc2V0TG9jYWxMb2NhdGlvbih0ei5nZXRMb2NhdGlvbihpbmZvLmlkZW50aWZpZXIpKTsKICAgIH0gY2F0Y2ggKF8pIHsKICAgICAgLy8gRmFsbCBiYWNrIHRvIHRoZSB0aW1lem9uZSBwYWNrYWdlIGRlZmF1bHQgaWYgdGhlIGRldmljZQogICAgICAvLyB0aW1lem9uZSBjYW5ub3QgYmUgcmVhZDsgc2NoZWR1bGluZyBzdGlsbCB3b3Jrcy4KICAgIH0KICAgIGNvbnN0IGFuZHJvaWRTZXR0aW5ncyA9IEFuZHJvaWRJbml0aWFsaXphdGlvblNldHRpbmdzKAogICAgICAnQG1pcG1hcC9pY19sYXVuY2hlcicsCiAgICApOwogICAgYXdhaXQgX3BsdWdpbi5pbml0aWFsaXplKAogICAgICBzZXR0aW5nczogY29uc3QgSW5pdGlhbGl6YXRpb25TZXR0aW5ncyhhbmRyb2lkOiBhbmRyb2lkU2V0dGluZ3MpLAogICAgKTsKICAgIGZpbmFsIGFuZHJvaWQgPSBfcGx1Z2luLnJlc29sdmVQbGF0Zm9ybVNwZWNpZmljSW1wbGVtZW50YXRpb248CiAgICAgICAgQW5kcm9pZEZsdXR0ZXJMb2NhbE5vdGlmaWNhdGlvbnNQbHVnaW4+KCk7CiAgICBhd2FpdCBhbmRyb2lkPy5jcmVhdGVOb3RpZmljYXRpb25DaGFubmVsKAogICAgICBjb25zdCBBbmRyb2lkTm90aWZpY2F0aW9uQ2hhbm5lbCgKICAgICAgICBfY2hhbm5lbElkLAogICAgICAgICdQcmF5ZXIgcmVtaW5kZXJzJywKICAgICAgICBkZXNjcmlwdGlvbjogJ0RhaWx5IHJlbWluZGVyIGJlZm9yZSBlYWNoIHByYXllciB0aW1lJywKICAgICAgICBpbXBvcnRhbmNlOiBJbXBvcnRhbmNlLmhpZ2gsCiAgICAgICksCiAgICApOwogICAgX2luaXRpYWxpemVkID0gdHJ1ZTsKICB9CgogIC8vLyBBc2tzIGZvciB0aGUgbm90aWZpY2F0aW9uIHBlcm1pc3Npb24gKEFuZHJvaWQgMTMrKSBhbmQgdGhlIGV4YWN0LWFsYXJtCiAgLy8vIHBlcm1pc3Npb24gKEFuZHJvaWQgMTIrKS4gTmV2ZXIgdGhyb3dzOyBhIGRlbmllZCBwZXJtaXNzaW9uIGp1c3QgbWVhbnMKICAvLy8gcmVtaW5kZXJzIG1heSBub3QgZmlyZSBvbiB0aW1lLgogIHN0YXRpYyBGdXR1cmU8dm9pZD4gcmVxdWVzdFBlcm1pc3Npb25zKCkgYXN5bmMgewogICAgdHJ5IHsKICAgICAgZmluYWwgYW5kcm9pZCA9IF9wbHVnaW4ucmVzb2x2ZVBsYXRmb3JtU3BlY2lmaWNJbXBsZW1lbnRhdGlvbjwKICAgICAgICAgIEFuZHJvaWRGbHV0dGVyTG9jYWxOb3RpZmljYXRpb25zUGx1Z2luPigpOwogICAgICBpZiAoYW5kcm9pZCA9PSBudWxsKSByZXR1cm47CiAgICAgIGF3YWl0IGFuZHJvaWQucmVxdWVzdE5vdGlmaWNhdGlvbnNQZXJtaXNzaW9uKCk7CiAgICAgIGF3YWl0IGFuZHJvaWQucmVxdWVzdEV4YWN0QWxhcm1zUGVybWlzc2lvbigpOwogICAgfSBjYXRjaCAoXykge30KICB9CgogIC8vLyBUcnVlIHdoZW4gdGhlIGFwcCBtYXkgc2NoZWR1bGUgZXhhY3QgYWxhcm1zIChBbmRyb2lkIDEyKykuCiAgc3RhdGljIEZ1dHVyZTxib29sPiBjYW5TY2hlZHVsZUV4YWN0KCkgYXN5bmMgewogICAgdHJ5IHsKICAgICAgZmluYWwgYW5kcm9pZCA9IF9wbHVnaW4ucmVzb2x2ZVBsYXRmb3JtU3BlY2lmaWNJbXBsZW1lbnRhdGlvbjwKICAgICAgICAgIEFuZHJvaWRGbHV0dGVyTG9jYWxOb3RpZmljYXRpb25zUGx1Z2luPigpOwogICAgICBpZiAoYW5kcm9pZCA9PSBudWxsKSByZXR1cm4gdHJ1ZTsKICAgICAgcmV0dXJuIGF3YWl0IGFuZHJvaWQuY2FuU2NoZWR1bGVFeGFjdE5vdGlmaWNhdGlvbnMoKSA/PyB0cnVlOwogICAgfSBjYXRjaCAoXykgewogICAgICByZXR1cm4gdHJ1ZTsKICAgIH0KICB9CgogIC8vLyBQaWNrcyB0aGUgc2NoZWR1bGUgbW9kZTogZXhhY3QgYWxhcm1zIG9ubHkgd2hlbiB0aGUgT1MgcGVybWl0cyB0aGVtLgogIC8vLyBPbiBBbmRyb2lkIDEyKyBhIGZyZXNoIGluc3RhbGwgZG9lcyBOT1QgaGF2ZSB0aGUgU0NIRURVTEVfRVhBQ1RfQUxBUk0KICAvLy8gcGVybWlzc2lvbiwgYW5kIHpvbmVkU2NoZWR1bGUgd2l0aCBhbiBleGFjdCBtb2RlIHRoZW4gdGhyb3dzCiAgLy8vICJFeGFjdCBhbGFybXMgYXJlIG5vdCBwZXJtaXR0ZWQiIOKAlCB3aGljaCB1c2VkIHRvIGNyYXNoIHRoZSBhcHAgb24KICAvLy8gbGF1bmNoLCBiZWZvcmUgdGhlIFVJIGV2ZXIgb3BlbmVkLiBJbmV4YWN0IGFsYXJtcyBuZWVkIG5vIHBlcm1pc3Npb24uCiAgc3RhdGljIEFuZHJvaWRTY2hlZHVsZU1vZGUgc2NoZWR1bGVNb2RlRm9yKGJvb2wgY2FuU2NoZWR1bGVFeGFjdCkgPT4KICAgICAgY2FuU2NoZWR1bGVFeGFjdAogICAgICAgICAgPyBBbmRyb2lkU2NoZWR1bGVNb2RlLmV4YWN0QWxsb3dXaGlsZUlkbGUKICAgICAgICAgIDogQW5kcm9pZFNjaGVkdWxlTW9kZS5pbmV4YWN0QWxsb3dXaGlsZUlkbGU7CgogIC8vLyBDYW5jZWxzIGFsbCBmaXZlIGRhaWx5IHJlbWluZGVycywgdGhlbiBzY2hlZHVsZXMgb25lIHBlciBwcmF5ZXIuCiAgLy8vIENhbGwgYWdhaW4gd2hlbmV2ZXIgYSB0aW1lIG9yIG9mZnNldCBjaGFuZ2VzLiBOZXZlciB0aHJvd3M6IGEKICAvLy8gbm90aWZpY2F0aW9uIGZhaWx1cmUgbXVzdCBuZXZlciBzdG9wIHRoZSBhcHAgZnJvbSBvcGVuaW5nLgogIHN0YXRpYyBGdXR1cmU8dm9pZD4gc2NoZWR1bGVBbGwoUHJheWVyU2V0dGluZ3Mgc2V0dGluZ3MpIGFzeW5jIHsKICAgIHRyeSB7CiAgICAgIGF3YWl0IF9wbHVnaW4uY2FuY2VsQWxsKCk7CiAgICB9IGNhdGNoIChfKSB7CiAgICAgIC8vIENhbmNlbGxpbmcgb2xkIHJlbWluZGVycyBpcyBiZXN0LWVmZm9ydC4KICAgIH0KICAgIGZpbmFsIG1vZGUgPSBzY2hlZHVsZU1vZGVGb3IoYXdhaXQgY2FuU2NoZWR1bGVFeGFjdCgpKTsKICAgIGZpbmFsIG5vdyA9IHR6LlRaRGF0ZVRpbWUubm93KHR6LmxvY2FsKTsKICAgIGZvciAoZmluYWwgcHJheWVyIGluIFByYXllci52YWx1ZXMpIHsKICAgICAgZmluYWwgc2V0dGluZyA9IHNldHRpbmdzW3ByYXllcl0hOwogICAgICBmaW5hbCBmaXJzdCA9IF9uZXh0Tm90aWZpY2F0aW9uVGltZShzZXR0aW5nLCBub3cpOwogICAgICB0cnkgewogICAgICAgIGF3YWl0IF9wbHVnaW4uem9uZWRTY2hlZHVsZSgKICAgICAgICAgIGlkOiBwcmF5ZXIubm90aWZpY2F0aW9uSWQsCiAgICAgICAgICB0aXRsZTogJ05hbWF6IFRpbWUnLAogICAgICAgICAgYm9keTogc2V0dGluZy5ub3RpZmljYXRpb25Cb2R5KHByYXllci5sYWJlbCksCiAgICAgICAgICBzY2hlZHVsZWREYXRlOiBmaXJzdCwKICAgICAgICAgIG5vdGlmaWNhdGlvbkRldGFpbHM6IE5vdGlmaWNhdGlvbkRldGFpbHMoCiAgICAgICAgICAgIGFuZHJvaWQ6IEFuZHJvaWROb3RpZmljYXRpb25EZXRhaWxzKAogICAgICAgICAgICAgIF9jaGFubmVsSWQsCiAgICAgICAgICAgICAgJ1ByYXllciByZW1pbmRlcnMnLAogICAgICAgICAgICAgIGNoYW5uZWxEZXNjcmlwdGlvbjogJ0RhaWx5IHJlbWluZGVyIGJlZm9yZSBlYWNoIHByYXllciB0aW1lJywKICAgICAgICAgICAgICBpbXBvcnRhbmNlOiBJbXBvcnRhbmNlLmhpZ2gsCiAgICAgICAgICAgICAgcHJpb3JpdHk6IFByaW9yaXR5LmhpZ2gsCiAgICAgICAgICAgICksCiAgICAgICAgICApLAogICAgICAgICAgYW5kcm9pZFNjaGVkdWxlTW9kZTogbW9kZSwKICAgICAgICAgIG1hdGNoRGF0ZVRpbWVDb21wb25lbnRzOiBEYXRlVGltZUNvbXBvbmVudHMudGltZSwKICAgICAgICApOwogICAgICB9IGNhdGNoIChfKSB7CiAgICAgICAgLy8gT25lIHByYXllciBmYWlsaW5nIHRvIHNjaGVkdWxlIG11c3Qgbm90IGJsb2NrIHRoZSBvdGhlcnMuCiAgICAgIH0KICAgIH0KICB9CgogIC8vLyBOZXh0IG9jY3VycmVuY2Ugb2YgKHByYXllciB0aW1lIG1pbnVzIG9mZnNldCk6IHRvZGF5IGlmIGl0IGlzIHN0aWxsCiAgLy8vIGFoZWFkLCBvdGhlcndpc2UgdG9tb3Jyb3cuIFdpdGggW0RhdGVUaW1lQ29tcG9uZW50cy50aW1lXSB0aGUKICAvLy8gbm90aWZpY2F0aW9uIHRoZW4gcmVwZWF0cyBkYWlseSBhdCB0aGF0IHdhbGwtY2xvY2sgdGltZS4KICBzdGF0aWMgdHouVFpEYXRlVGltZSBfbmV4dE5vdGlmaWNhdGlvblRpbWUoCiAgICBQcmF5ZXJTZXR0aW5nIHNldHRpbmcsCiAgICB0ei5UWkRhdGVUaW1lIG5vdywKICApIHsKICAgIHZhciBzY2hlZHVsZWQgPSB0ei5UWkRhdGVUaW1lKAogICAgICB0ei5sb2NhbCwKICAgICAgbm93LnllYXIsCiAgICAgIG5vdy5tb250aCwKICAgICAgbm93LmRheSwKICAgICAgc2V0dGluZy50aW1lLmhvdXIsCiAgICAgIHNldHRpbmcudGltZS5taW51dGUsCiAgICApLnN1YnRyYWN0KER1cmF0aW9uKG1pbnV0ZXM6IHNldHRpbmcub2Zmc2V0TWludXRlcykpOwogICAgaWYgKCFzY2hlZHVsZWQuaXNBZnRlcihub3cpKSB7CiAgICAgIHNjaGVkdWxlZCA9IHNjaGVkdWxlZC5hZGQoY29uc3QgRHVyYXRpb24oZGF5czogMSkpOwogICAgfQogICAgcmV0dXJuIHNjaGVkdWxlZDsKICB9CgogIHN0YXRpYyBGdXR1cmU8dm9pZD4gY2FuY2VsQWxsKCkgPT4gX3BsdWdpbi5jYW5jZWxBbGwoKTsKfQo=
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_timezone/flutter_timezone.dart';
+import 'package:timezone/data/latest_all.dart' as tz_data;
+import 'package:timezone/timezone.dart' as tz;
+
+import '../models/prayer.dart';
+
+/// Daily reminder notifications: one per prayer, firing every day at
+/// (prayer time minus the prayer’s reminder offset).
+class NotificationService {
+  static final FlutterLocalNotificationsPlugin _plugin =
+      FlutterLocalNotificationsPlugin();
+
+  static const String _channelId = 'namaz_reminders';
+  static bool _initialized = false;
+
+  /// Must be called once before scheduling. Safe to call again.
+  static Future<void> init() async {
+    if (_initialized) return;
+    tz_data.initializeTimeZones();
+    try {
+      final info = await FlutterTimezone.getLocalTimezone();
+      tz.setLocalLocation(tz.getLocation(info.identifier));
+    } catch (_) {
+      // Fall back to the timezone package default if the device
+      // timezone cannot be read; scheduling still works.
+    }
+    const androidSettings = AndroidInitializationSettings(
+      '@mipmap/ic_launcher',
+    );
+    await _plugin.initialize(
+      settings: const InitializationSettings(android: androidSettings),
+    );
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    await android?.createNotificationChannel(
+      const AndroidNotificationChannel(
+        _channelId,
+        'Prayer reminders',
+        description: 'Daily reminder before each prayer time',
+        importance: Importance.high,
+      ),
+    );
+    _initialized = true;
+  }
+
+  /// Asks for the notification permission (Android 13+) and the exact-alarm
+  /// permission (Android 12+). Never throws; a denied permission just means
+  /// reminders may not fire on time.
+  static Future<void> requestPermissions() async {
+    try {
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      if (android == null) return;
+      await android.requestNotificationsPermission();
+      await android.requestExactAlarmsPermission();
+    } catch (_) {}
+  }
+
+  /// True when the app may schedule exact alarms (Android 12+).
+  static Future<bool> canScheduleExact() async {
+    try {
+      final android = _plugin.resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin>();
+      if (android == null) return true;
+      return await android.canScheduleExactNotifications() ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Picks the schedule mode: exact alarms only when the OS permits them.
+  /// On Android 12+ a fresh install does NOT have the SCHEDULE_EXACT_ALARM
+  /// permission, and zonedSchedule with an exact mode then throws
+  /// "Exact alarms are not permitted" — which used to crash the app on
+  /// launch, before the UI ever opened. Inexact alarms need no permission.
+  static AndroidScheduleMode scheduleModeFor(bool canScheduleExact) =>
+      canScheduleExact
+          ? AndroidScheduleMode.exactAllowWhileIdle
+          : AndroidScheduleMode.inexactAllowWhileIdle;
+
+  /// Cancels all five daily reminders, then schedules one per prayer.
+  /// Call again whenever a time or offset changes. Never throws: a
+  /// notification failure must never stop the app from opening.
+  static Future<void> scheduleAll(PrayerSettings settings) async {
+    try {
+      await _plugin.cancelAll();
+    } catch (_) {
+      // Cancelling old reminders is best-effort.
+    }
+    final mode = scheduleModeFor(await canScheduleExact());
+    final now = tz.TZDateTime.now(tz.local);
+    for (final prayer in Prayer.values) {
+      final setting = settings[prayer]!;
+      final first = _nextNotificationTime(setting, now);
+      try {
+        await _plugin.zonedSchedule(
+          id: prayer.notificationId,
+          title: 'Namaz Time',
+          body: setting.notificationBody(prayer.label),
+          scheduledDate: first,
+          notificationDetails: NotificationDetails(
+            android: AndroidNotificationDetails(
+              _channelId,
+              'Prayer reminders',
+              channelDescription: 'Daily reminder before each prayer time',
+              importance: Importance.high,
+              priority: Priority.high,
+            ),
+          ),
+          androidScheduleMode: mode,
+          matchDateTimeComponents: DateTimeComponents.time,
+        );
+      } catch (_) {
+        // One prayer failing to schedule must not block the others.
+      }
+    }
+  }
+
+  /// Next occurrence of (prayer time minus offset): today if it is still
+  /// ahead, otherwise tomorrow. With [DateTimeComponents.time] the
+  /// notification then repeats daily at that wall-clock time.
+  static tz.TZDateTime _nextNotificationTime(
+    PrayerSetting setting,
+    tz.TZDateTime now,
+  ) {
+    var scheduled = tz.TZDateTime(
+      tz.local,
+      now.year,
+      now.month,
+      now.day,
+      setting.time.hour,
+      setting.time.minute,
+    ).subtract(Duration(minutes: setting.offsetMinutes));
+    if (!scheduled.isAfter(now)) {
+      scheduled = scheduled.add(const Duration(days: 1));
+    }
+    return scheduled;
+  }
+
+  static Future<void> cancelAll() => _plugin.cancelAll();
+}
