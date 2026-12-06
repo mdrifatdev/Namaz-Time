@@ -1,0 +1,87 @@
+name: Release Namaz Time
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version, e.g. 1.0.1 (tag will be v1.0.1). Leave empty to use pubspec.yaml."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build APK and publish Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+      - name: Get release version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.version }}" ]; then
+            VER="${{ inputs.version }}"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            VER="${{ github.ref_name }}"
+            VER="${VER#v}"
+          else
+            VER=$(grep '^version:' pubspec.yaml | sed 's/version: //; s/+.*//')
+          fi
+          echo "TAG=v$VER" >> "$GITHUB_ENV"
+          echo "Release version: v$VER"
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Flutter 3.35.7
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.35.7"
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Generate launcher icons
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 tools/generate_icons.py
+      - name: Analyse
+        run: flutter analyze
+      - name: Test
+        run: flutter test
+      - name: Set up release signing key
+        run: |
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > android/app/namaztime-release.keystore
+          cat > android/key.properties <<EOF
+          storePassword=${{ secrets.KEYSTORE_PASSWORD }}
+          keyPassword=${{ secrets.KEY_PASSWORD }}
+          keyAlias=${{ secrets.KEY_ALIAS }}
+          storeFile=namaztime-release.keystore
+          EOF
+      - name: Build APK (release)
+        run: flutter build apk --release --target-platform android-arm64
+      - name: Rename APK for the release
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk "Namaz-Time-$TAG.apk"
+          ls -lh "Namaz-Time-$TAG.apk"
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Version ${{ env.TAG }}
+          generate_release_notes: true
+          body: |
+            Namaz Time — set your five daily prayer times and get a reminder a few minutes before each one, plus a live countdown notification.
+            English only, offline-first, Android only.
+            Install: download the Namaz Time APK below and install it on your phone.
+          files: Namaz-Time-${{ env.TAG }}.apk
