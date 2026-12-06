@@ -34,32 +34,54 @@ jobs:
           fi
           echo "TAG=v$VER" >> "$GITHUB_ENV"
           echo "Release version: v$VER"
+      # A push without a version bump must not re-release the same tag:
+      # it used to retry the whole build and fail on the existing release.
+      # If the tag already has a release, the rest of the job is skipped.
+      - name: Skip if this version is already released
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/releases/tags/$TAG" --silent >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release $TAG already exists — skipping build and publish."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Set up Java 17
+        if: steps.check.outputs.exists != 'true'
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
       - name: Set up Flutter 3.35.7
+        if: steps.check.outputs.exists != 'true'
         uses: subosito/flutter-action@v2
         with:
           flutter-version: "3.35.7"
           channel: stable
           cache: true
       - name: Install dependencies
+        if: steps.check.outputs.exists != 'true'
         run: flutter pub get
       - name: Set up Python 3.12
+        if: steps.check.outputs.exists != 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: Generate launcher icons
+        if: steps.check.outputs.exists != 'true'
         run: |
           python3 -m pip install --quiet pillow
           python3 tools/generate_icons.py
       - name: Analyse
+        if: steps.check.outputs.exists != 'true'
         run: flutter analyze
       - name: Test
+        if: steps.check.outputs.exists != 'true'
         run: flutter test
       - name: Set up release signing key
+        if: steps.check.outputs.exists != 'true'
         run: |
           echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > android/app/namaztime-release.keystore
           cat > android/key.properties <<EOF
@@ -69,15 +91,18 @@ jobs:
           storeFile=namaztime-release.keystore
           EOF
       - name: Build APK (release)
+        if: steps.check.outputs.exists != 'true'
         # --obfuscate + --split-debug-info strip symbol/debug info out of
         # libapp.so (the app's own code, ~5.4 MB of the ~17.6 MB APK).
         # The 11 MB Flutter engine is fixed and cannot shrink further.
         run: flutter build apk --release --target-platform android-arm64 --obfuscate --split-debug-info=build/app/outputs/symbols
       - name: Rename APK for the release
+        if: steps.check.outputs.exists != 'true'
         run: |
           cp build/app/outputs/flutter-apk/app-release.apk "Namaz-Time-$TAG.apk"
           ls -lh "Namaz-Time-$TAG.apk"
       - name: Publish GitHub Release
+        if: steps.check.outputs.exists != 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
