@@ -1,7 +1,7 @@
 name: namaztime
 description: "Namaz Time — set your five daily prayer times and get a reminder notification a few minutes before each one. English only, offline, Android only."
 publish_to: 'none'
-version: 1.0.1+2
+version: 1.0.2+3
 
 environment:
   sdk: ^3.9.2

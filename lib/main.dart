@@ -6,21 +6,27 @@ import 'services/notification_service.dart';
 import 'services/prayer_store.dart';
 import 'ui/home_page.dart';
 
-void main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  // Startup order matters, and no service failure may stop the app from
-  // opening (v1.0.0 crashed on first launch: scheduleAll ran BEFORE the
-  // exact-alarm permission was requested, and scheduling exact alarms
-  // without that permission throws "Exact alarms are not permitted").
-  // So: permissions first, then schedule, everything guarded.
+  // The UI opens FIRST. v1.0.1 still did all the notification, permission
+  // and foreground-service work before runApp, so the app sat on the launch
+  // screen with no UI — and Android showed "Namaz Time isn't responding".
+  // Everything else now runs after the first frame, in the background.
+  runApp(const NamazTimeApp());
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    _startupServices();
+  });
+}
+
+/// Runs after the first frame: notification setup, reminder scheduling and
+/// the live notification. Never throws and never blocks the UI. Permissions
+/// are NOT requested here — the home screen asks once, with context.
+Future<void> _startupServices() async {
   try {
     await NotificationService.init();
   } catch (_) {
     // Notifications are best-effort; the app must still open.
   }
-  try {
-    await NotificationService.requestPermissions();
-  } catch (_) {}
   PrayerSettings settings;
   try {
     settings = await PrayerStore.load();
@@ -36,7 +42,6 @@ void main() async {
       await LiveNotificationService.start();
     }
   } catch (_) {}
-  runApp(const NamazTimeApp());
 }
 
 /// Runs headlessly when the phone boots (see BootReceiver in AndroidManifest):

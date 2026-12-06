@@ -27,6 +27,11 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _load();
+    // Ask for the notification permission once, after the first frame —
+    // never at launch, so the permission dialog can never stall the UI.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _maybeRequestNotificationPermission();
+    });
     // Refresh the countdown text every second while on screen.
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
@@ -92,10 +97,22 @@ class _HomePageState extends State<HomePage> {
     }
   }
 
+  Future<void> _maybeRequestNotificationPermission() async {
+    try {
+      if (await PrayerStore.loadNotificationsAsked()) return;
+      await PrayerStore.saveNotificationsAsked();
+      await NotificationService.requestPermissions();
+    } catch (_) {
+      // Permission is best-effort; a failure here must never affect the UI.
+    }
+  }
+
   Future<void> _requestExactAlarm() async {
     await NotificationService.requestPermissions();
     final canExact = await NotificationService.canScheduleExact();
     if (mounted) setState(() => _canScheduleExact = canExact);
+    // Permission granted: re-schedule with exact alarms straight away.
+    if (canExact) await NotificationService.scheduleAll(_settings);
   }
 
   @override
@@ -119,7 +136,7 @@ class _HomePageState extends State<HomePage> {
         centerTitle: true,
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
           if (!_canScheduleExact)
             Card(
@@ -147,51 +164,78 @@ class _HomePageState extends State<HomePage> {
           // Next prayer hero card.
           Card(
             color: colorScheme.primaryContainer,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 28),
-              child: Column(
-                children: [
-                  Text(
-                    'NEXT PRAYER',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: colorScheme.onPrimaryContainer,
-                      letterSpacing: 2,
+            clipBehavior: Clip.antiAlias,
+            child: Stack(
+              children: [
+                Positioned(
+                  right: -16,
+                  top: -16,
+                  child: Icon(
+                    Icons.mosque_outlined,
+                    size: 128,
+                    color: colorScheme.onPrimaryContainer.withValues(
+                      alpha: 0.08,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    next.prayer.label,
-                    style: theme.textTheme.displayMedium?.copyWith(
-                      color: colorScheme.onPrimaryContainer,
-                      fontWeight: FontWeight.w700,
-                    ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 24,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'at ${_settings[next.prayer]!.time.format(context)}',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      color: colorScheme.onPrimaryContainer,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    'in ${formatCountdown(countdown)}',
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      color: colorScheme.onPrimaryContainer,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Reminder ${_settings[next.prayer]!.offsetLabel.toLowerCase()}',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colorScheme.onPrimaryContainer.withValues(
-                        alpha: 0.8,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'NEXT PRAYER',
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: colorScheme.onPrimaryContainer,
+                          letterSpacing: 2,
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 8),
+                      Text(
+                        next.prayer.label,
+                        style: theme.textTheme.displayMedium?.copyWith(
+                          color: colorScheme.onPrimaryContainer,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'at ${_settings[next.prayer]!.time.format(context)}',
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          color: colorScheme.onPrimaryContainer,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      // Tabular figures so the countdown never jitters
+                      // as the digits change every second.
+                      Text(
+                        'in ${formatCountdown(countdown)}',
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          color: colorScheme.onPrimaryContainer,
+                          fontWeight: FontWeight.w600,
+                          fontFeatures: const [
+                            FontFeature.tabularFigures(),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      _dayProgressRow(context),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Reminder ${_settings[next.prayer]!.offsetLabel.toLowerCase()}',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colorScheme.onPrimaryContainer.withValues(
+                            alpha: 0.8,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 16),
@@ -206,6 +250,10 @@ class _HomePageState extends State<HomePage> {
           const SizedBox(height: 16),
           Card(
             child: SwitchListTile(
+              secondary: Icon(
+                Icons.notifications_active_outlined,
+                color: colorScheme.primary,
+              ),
               title: const Text('Live notification'),
               subtitle: const Text(
                 'Keep an ongoing notification showing the next prayer and countdown',
@@ -228,6 +276,44 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
+  /// Progress from the previous prayer to the next one: previous name,
+  /// a thin progress bar, next name. Gives the countdown a sense of place
+  /// in the day.
+  Widget _dayProgressRow(BuildContext context) {
+    final now = DateTime.now();
+    final prev = previousPrayer(_settings, now);
+    final next = nextPrayer(_settings, now);
+    final progress = prayerDayProgress(_settings, now);
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final labelStyle = theme.textTheme.labelMedium?.copyWith(
+      color: colorScheme.onPrimaryContainer.withValues(alpha: 0.8),
+    );
+    return Row(
+      children: [
+        Text(prev.prayer.label, style: labelStyle),
+        const SizedBox(width: 8),
+        Expanded(
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 6,
+              backgroundColor: colorScheme.onPrimaryContainer.withValues(
+                alpha: 0.2,
+              ),
+              valueColor: AlwaysStoppedAnimation<Color>(
+                colorScheme.onPrimaryContainer,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(next.prayer.label, style: labelStyle),
+      ],
+    );
+  }
+
   Widget _prayerCard(Prayer prayer) {
     final setting = _settings[prayer]!;
     final theme = Theme.of(context);
@@ -235,7 +321,7 @@ class _HomePageState extends State<HomePage> {
     final isNext = nextPrayer(_settings, DateTime.now()).prayer == prayer;
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 10),
+      margin: const EdgeInsets.only(bottom: 8),
       color: isNext ? colorScheme.secondaryContainer : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -247,21 +333,53 @@ class _HomePageState extends State<HomePage> {
                 foregroundColor: colorScheme.onPrimary,
                 child: Icon(prayer.icon),
               ),
-              title: Text(
-                prayer.label,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                ),
+              title: Row(
+                children: [
+                  Text(
+                    prayer.label,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (isNext) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: colorScheme.tertiaryContainer,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        'NEXT',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: colorScheme.onTertiaryContainer,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 1,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
               subtitle: Text(
                 isNext ? 'Next prayer' : 'Daily reminder',
               ),
               trailing: FilledButton.tonal(
                 onPressed: () => _pickTime(prayer),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                ),
                 child: Text(
                   setting.time.format(context),
                   style: theme.textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),

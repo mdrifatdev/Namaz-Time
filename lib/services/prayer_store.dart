@@ -9,6 +9,7 @@ class PrayerStore {
   static String _timeKey(Prayer prayer) => 'prayer_time_${prayer.name}';
   static String _offsetKey(Prayer prayer) => 'prayer_offset_${prayer.name}';
   static const String liveKey = 'live_notification';
+  static const String notificationsAskedKey = 'notifications_permission_asked';
 
   /// Live notification is on by default.
   static const bool liveDefault = true;
@@ -48,6 +49,19 @@ class PrayerStore {
   static Future<void> saveLiveEnabled(bool enabled) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(liveKey, enabled);
+  }
+
+  /// Whether the notification permission has been asked for once already.
+  /// The system dialog is only shown once, after the first frame, so it
+  /// never blocks the app from opening.
+  static Future<bool> loadNotificationsAsked() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(notificationsAskedKey) ?? false;
+  }
+
+  static Future<void> saveNotificationsAsked() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(notificationsAskedKey, true);
   }
 
   static TimeOfDay? _parseTime(String value) {

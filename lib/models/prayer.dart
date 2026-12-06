@@ -128,6 +128,57 @@ String liveNotificationText(PrayerSettings settings, DateTime now) {
   return 'Next: ${next.prayer.label} in ${formatCountdown(next.dateTime.difference(now))}';
 }
 
+/// The most recent prayer at or before [now] and the [DateTime] it started.
+/// Before today's Fajr, that is yesterday's Isha.
+({Prayer prayer, DateTime dateTime}) previousPrayer(
+  PrayerSettings settings,
+  DateTime now,
+) {
+  Prayer? latestPrayer;
+  DateTime? latestTime;
+  for (final prayer in Prayer.values) {
+    final setting = settings[prayer]!;
+    final today = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      setting.time.hour,
+      setting.time.minute,
+    );
+    if (!today.isAfter(now) &&
+        (latestTime == null || today.isAfter(latestTime))) {
+      latestPrayer = prayer;
+      latestTime = today;
+    }
+  }
+  if (latestPrayer != null) {
+    return (prayer: latestPrayer, dateTime: latestTime!);
+  }
+  final isha = settings[Prayer.isha]!;
+  final yesterday = DateTime(now.year, now.month, now.day - 1);
+  return (
+    prayer: Prayer.isha,
+    dateTime: DateTime(
+      yesterday.year,
+      yesterday.month,
+      yesterday.day,
+      isha.time.hour,
+      isha.time.minute,
+    ),
+  );
+}
+
+/// Fraction of the stretch from the previous prayer to the next prayer that
+/// has already passed (0.0 just after the previous prayer, 1.0 at the next
+/// one). Drives the progress bar under the next-prayer countdown.
+double prayerDayProgress(PrayerSettings settings, DateTime now) {
+  final prev = previousPrayer(settings, now);
+  final next = nextPrayer(settings, now);
+  final total = next.dateTime.difference(prev.dateTime).inSeconds;
+  if (total <= 0) return 1;
+  return (now.difference(prev.dateTime).inSeconds / total).clamp(0.0, 1.0);
+}
+
 /// Human countdown, e.g. "2h 15m", "45m", "30s".
 String formatCountdown(Duration duration) {
   final totalSeconds = duration.inSeconds;
