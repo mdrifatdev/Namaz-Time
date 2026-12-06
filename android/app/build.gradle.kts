@@ -25,6 +25,10 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
+        // Required by flutter_local_notifications (uses java.time APIs):
+        // without this the release build fails at :app:checkReleaseAarMetadata
+        // with "requires core library desugaring to be enabled for :app".
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions {
@@ -66,6 +70,10 @@ android {
             }
         }
     }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
 
 flutter {
