@@ -6,6 +6,7 @@ import '../models/prayer.dart';
 import '../services/live_notification_service.dart';
 import '../services/notification_service.dart';
 import '../services/prayer_store.dart';
+import 'settings_page.dart';
 
 /// The one and only screen: next-prayer countdown, the five prayer times
 /// (tap a time to change it), each prayer's reminder offset, and the live
@@ -77,6 +78,21 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
   }
 
+  Future<void> _maybeRequestNotificationPermission() async {
+    try {
+      if (await PrayerStore.loadNotificationsAsked()) return;
+      // init() is serialized (see NotificationService), so this waits for
+      // any in-flight startup init instead of racing it. The flag is saved
+      // only AFTER the request ran: if init or the request fails, the
+      // prompt is tried again on the next launch instead of being lost.
+      await NotificationService.init();
+      await NotificationService.requestPermissions();
+      await PrayerStore.saveNotificationsAsked();
+    } catch (_) {
+      // Permission is best-effort; a failure here must never affect the UI.
+    }
+  }
+
   Future<void> _applyChange() async {
     await NotificationService.scheduleAll(_settings);
     await LiveNotificationService.update();
@@ -94,6 +110,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     });
     await PrayerStore.save(prayer, _settings[prayer]!);
     await _applyChange();
+    // Times are set by hand and can end up out of order (e.g. Fajr after
+    // Dhuhr), which makes the next-prayer countdown misleading — warn
+    // instead of silently accepting it. The time is still saved: the
+    // user's choice stands.
+    if (!isChronological(_settings) && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Prayer times are out of order — they should run Fajr, Dhuhr, Asr, Maghrib, Isha. The next-prayer countdown may look wrong.',
+          ),
+        ),
+      );
+    }
   }
 
   Future<void> _changeOffset(Prayer prayer, int? offset) async {
@@ -115,16 +144,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       await LiveNotificationService.start();
     } else {
       await LiveNotificationService.stop();
-    }
-  }
-
-  Future<void> _maybeRequestNotificationPermission() async {
-    try {
-      if (await PrayerStore.loadNotificationsAsked()) return;
-      await PrayerStore.saveNotificationsAsked();
-      await NotificationService.requestPermissions();
-    } catch (_) {
-      // Permission is best-effort; a failure here must never affect the UI.
     }
   }
 
@@ -155,33 +174,23 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ],
         ),
         centerTitle: true,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Settings',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(builder: (_) => const SettingsPage()),
+              );
+            },
+          ),
+        ],
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
-          if (!_canScheduleExact)
-            Card(
-              color: colorScheme.errorContainer,
-              child: ListTile(
-                leading: Icon(
-                  Icons.alarm_off_outlined,
-                  color: colorScheme.onErrorContainer,
-                ),
-                title: Text(
-                  'Exact alarms are off',
-                  style: TextStyle(color: colorScheme.onErrorContainer),
-                ),
-                subtitle: Text(
-                  'Reminders may be late. Allow exact alarms for on-time notifications.',
-                  style: TextStyle(color: colorScheme.onErrorContainer),
-                ),
-                trailing: FilledButton(
-                  onPressed: _requestExactAlarm,
-                  child: const Text('Allow'),
-                ),
-              ),
-            ),
-          if (!_canScheduleExact) const SizedBox(height: 12),
+          if (!_canScheduleExact) _exactAlarmBanner(context),
+          if (!_canScheduleExact) const SizedBox(height: 8),
           // Next prayer hero card.
           Card(
             color: colorScheme.primaryContainer,
@@ -232,14 +241,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       const SizedBox(height: 16),
                       // Tabular figures so the countdown never jitters
                       // as the digits change every second.
-                      Text(
-                        'in ${formatCountdown(countdown)}',
-                        style: theme.textTheme.headlineMedium?.copyWith(
-                          color: colorScheme.onPrimaryContainer,
-                          fontWeight: FontWeight.w600,
-                          fontFeatures: const [
-                            FontFeature.tabularFigures(),
-                          ],
+                      Semantics(
+                        label:
+                            'Next prayer ${next.prayer.label} in ${formatCountdown(countdown)}',
+                        excludeSemantics: true,
+                        child: Text(
+                          'in ${formatCountdown(countdown)}',
+                          style: theme.textTheme.headlineMedium?.copyWith(
+                            color: colorScheme.onPrimaryContainer,
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: const [
+                              FontFeature.tabularFigures(),
+                            ],
+                          ),
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -285,7 +299,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           ),
           const SizedBox(height: 16),
           Text(
-            'Times are set manually and reminders repeat every day. '
+            'Times are set manually and repeat every day. '
+            'Shown in local time (${utcOffsetLabel()}). '
             'The live notification updates every minute.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: colorScheme.onSurfaceVariant,
@@ -297,9 +312,44 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// Progress from the previous prayer to the next one: previous name,
-  /// a thin progress bar, next name. Gives the countdown a sense of place
-  /// in the day.
+  /// Compact one-line warning when exact alarms are off. The old version
+  /// was a full card with a title, subtitle and button that ate a lot of
+  /// vertical space; this is a single row.
+  Widget _exactAlarmBanner(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Card(
+      color: colorScheme.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Row(
+          children: [
+            Icon(
+              Icons.alarm_off_outlined,
+              size: 20,
+              color: colorScheme.onErrorContainer,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Exact alarms are off — reminders may be late.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onErrorContainer,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: _requestExactAlarm,
+              child: const Text('Allow'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Progress from the previous prayer to the next one. The caption names
+  /// the stretch ("From Asr to Fajr") so the bar cannot be mistaken for
+  /// "today's progress".
   Widget _dayProgressRow(BuildContext context) {
     final now = DateTime.now();
     final prev = previousPrayer(_settings, now);
@@ -310,31 +360,46 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final labelStyle = theme.textTheme.labelMedium?.copyWith(
       color: colorScheme.onPrimaryContainer.withValues(alpha: 0.8),
     );
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(prev.prayer.label, style: labelStyle),
-        const SizedBox(width: 8),
-        Expanded(
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 6,
-              backgroundColor: colorScheme.onPrimaryContainer.withValues(
-                alpha: 0.2,
-              ),
-              valueColor: AlwaysStoppedAnimation<Color>(
-                colorScheme.onPrimaryContainer,
-              ),
-            ),
+        Text(
+          'From ${prev.prayer.label} to ${next.prayer.label}',
+          style: theme.textTheme.labelSmall?.copyWith(
+            color: colorScheme.onPrimaryContainer.withValues(alpha: 0.7),
           ),
         ),
-        const SizedBox(width: 8),
-        Text(next.prayer.label, style: labelStyle),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Text(prev.prayer.label, style: labelStyle),
+            const SizedBox(width: 8),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 6,
+                  backgroundColor: colorScheme.onPrimaryContainer.withValues(
+                    alpha: 0.2,
+                  ),
+                  valueColor: AlwaysStoppedAnimation<Color>(
+                    colorScheme.onPrimaryContainer,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(next.prayer.label, style: labelStyle),
+          ],
+        ),
       ],
     );
   }
 
+  /// One compact row per prayer: icon, name (+ NEXT pill), reminder menu,
+  /// time button. The old two-row card (ListTile + reminder row) cost
+  /// ~120px per prayer on small screens; this is a single ~72px row.
   Widget _prayerCard(Prayer prayer) {
     final setting = _settings[prayer]!;
     final theme = Theme.of(context);
@@ -345,50 +410,97 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       margin: const EdgeInsets.only(bottom: 8),
       color: isNext ? colorScheme.secondaryContainer : null,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        child: Column(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Row(
           children: [
-            ListTile(
-              leading: CircleAvatar(
-                backgroundColor: colorScheme.primary,
-                foregroundColor: colorScheme.onPrimary,
-                child: Icon(prayer.icon),
-              ),
-              title: Row(
+            CircleAvatar(
+              backgroundColor: colorScheme.primary,
+              foregroundColor: colorScheme.onPrimary,
+              child: Icon(prayer.icon),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    prayer.label,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (isNext) ...[
-                    const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colorScheme.tertiaryContainer,
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        'NEXT',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: colorScheme.onTertiaryContainer,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 1,
+                  Row(
+                    children: [
+                      Text(
+                        prayer.label,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
+                      if (isNext) ...[
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.tertiaryContainer,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            'NEXT',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onTertiaryContainer,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  PopupMenuButton<int>(
+                    tooltip: 'Change reminder for ${prayer.label}',
+                    padding: EdgeInsets.zero,
+                    onSelected: (value) => _changeOffset(prayer, value),
+                    itemBuilder: (context) => [
+                      for (final offset in reminderOffsets)
+                        PopupMenuItem(
+                          value: offset,
+                          child: Text(
+                            offset == 0
+                                ? 'At prayer time'
+                                : '$offset min before',
+                          ),
+                        ),
+                    ],
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.notifications_outlined,
+                          size: 16,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          setting.offsetLabel,
+                          style: theme.textTheme.bodySmall,
+                        ),
+                        Icon(
+                          Icons.arrow_drop_down,
+                          size: 18,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ],
               ),
-              subtitle: Text(
-                isNext ? 'Next prayer' : 'Daily reminder',
-              ),
-              trailing: FilledButton.tonal(
+            ),
+            const SizedBox(width: 8),
+            Semantics(
+              label:
+                  'Change ${prayer.label} time, currently ${setting.time.format(context)}',
+              button: true,
+              child: FilledButton.tonal(
                 onPressed: () => _pickTime(prayer),
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
@@ -403,41 +515,6 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.notifications_outlined,
-                    size: 18,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Remind me',
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                  const Spacer(),
-                  DropdownButton<int>(
-                    value: setting.offsetMinutes,
-                    underline: const SizedBox.shrink(),
-                    borderRadius: BorderRadius.circular(16),
-                    items: [
-                      for (final offset in reminderOffsets)
-                        DropdownMenuItem(
-                          value: offset,
-                          child: Text(
-                            offset == 0
-                                ? 'At prayer time'
-                                : '$offset min before',
-                          ),
-                        ),
-                    ],
-                    onChanged: (value) => _changeOffset(prayer, value),
-                  ),
-                ],
               ),
             ),
           ],

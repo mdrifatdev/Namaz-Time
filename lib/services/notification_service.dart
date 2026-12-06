@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
@@ -14,8 +16,29 @@ class NotificationService {
   static const String _channelId = 'namaz_reminders';
   static bool _initialized = false;
 
-  /// Must be called once before scheduling. Safe to call again.
-  static Future<void> init() async {
+  /// In-flight init, shared by concurrent callers. main()'s startup
+  /// services and the home screen's permission request used to race each
+  /// other here; now they await the same init instead.
+  static Future<void>? _initFuture;
+
+  /// Must be called once before scheduling. Safe to call again, and safe to
+  /// call from several places at once: concurrent callers share one init.
+  /// A failed init is forgotten so the next call retries instead of
+  /// re-throwing the same failure forever.
+  static Future<void> init() {
+    final existing = _initFuture;
+    if (existing != null) return existing;
+    final future = _initImpl();
+    _initFuture = future;
+    unawaited(
+      future.catchError((_) {
+        _initFuture = null;
+      }),
+    );
+    return future;
+  }
+
+  static Future<void> _initImpl() async {
     if (_initialized) return;
     tz_data.initializeTimeZones();
     try {
@@ -79,41 +102,58 @@ class NotificationService {
           ? AndroidScheduleMode.exactAllowWhileIdle
           : AndroidScheduleMode.inexactAllowWhileIdle;
 
+  /// Serializes scheduling: main()'s startup, bootReschedule() and the
+  /// foreground task's onStart() can all ask for a re-schedule at once, and
+  /// scheduling cancels everything first — concurrent runs would race
+  /// cancel/schedule and could leave reminders missing. Calls queue up
+  /// behind each other instead.
+  static Future<void> _scheduleChain = Future.value();
+
+  static Future<void> scheduleAll(PrayerSettings settings) {
+    final run = _scheduleChain.then((_) => _scheduleAllImpl(settings));
+    _scheduleChain = run.catchError((_) {});
+    return run;
+  }
+
   /// Cancels all five daily reminders, then schedules one per prayer.
   /// Call again whenever a time or offset changes. Never throws: a
   /// notification failure must never stop the app from opening.
-  static Future<void> scheduleAll(PrayerSettings settings) async {
+  static Future<void> _scheduleAllImpl(PrayerSettings settings) async {
     try {
       await _plugin.cancelAll();
     } catch (_) {
       // Cancelling old reminders is best-effort.
     }
-    final mode = scheduleModeFor(await canScheduleExact());
-    final now = tz.TZDateTime.now(tz.local);
-    for (final prayer in Prayer.values) {
-      final setting = settings[prayer]!;
-      final first = _nextNotificationTime(setting, now);
-      try {
-        await _plugin.zonedSchedule(
-          id: prayer.notificationId,
-          title: 'Namaz Time',
-          body: setting.notificationBody(prayer.label),
-          scheduledDate: first,
-          notificationDetails: NotificationDetails(
-            android: AndroidNotificationDetails(
-              _channelId,
-              'Prayer reminders',
-              channelDescription: 'Daily reminder before each prayer time',
-              importance: Importance.high,
-              priority: Priority.high,
+    try {
+      final mode = scheduleModeFor(await canScheduleExact());
+      final now = tz.TZDateTime.now(tz.local);
+      for (final prayer in Prayer.values) {
+        final setting = settings[prayer]!;
+        final first = _nextNotificationTime(setting, now);
+        try {
+          await _plugin.zonedSchedule(
+            id: prayer.notificationId,
+            title: 'Namaz Time',
+            body: setting.notificationBody(prayer.label),
+            scheduledDate: first,
+            notificationDetails: NotificationDetails(
+              android: AndroidNotificationDetails(
+                _channelId,
+                'Prayer reminders',
+                channelDescription: 'Daily reminder before each prayer time',
+                importance: Importance.high,
+                priority: Priority.high,
+              ),
             ),
-          ),
-          androidScheduleMode: mode,
-          matchDateTimeComponents: DateTimeComponents.time,
-        );
-      } catch (_) {
-        // One prayer failing to schedule must not block the others.
+            androidScheduleMode: mode,
+            matchDateTimeComponents: DateTimeComponents.time,
+          );
+        } catch (_) {
+          // One prayer failing to schedule must not block the others.
+        }
       }
+    } catch (_) {
+      // Scheduling as a whole is best-effort; it must never throw.
     }
   }
 

@@ -1,6 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'models/prayer.dart';
+import 'services/app_settings.dart';
 import 'services/live_notification_service.dart';
 import 'services/notification_service.dart';
 import 'services/prayer_store.dart';
@@ -59,13 +63,60 @@ Future<void> bootReschedule() async {
     }
   } catch (_) {
     // A failed re-schedule after boot must never crash the headless task.
+  } finally {
+    // Tell BootReceiver the work is done so it can release the broadcast
+    // (it waits on this signal instead of guessing with a timer).
+    try {
+      await const MethodChannel(
+        'namaz_time/boot',
+      ).invokeMethod('bootDone');
+    } catch (_) {}
   }
 }
 
-class NamazTimeApp extends StatelessWidget {
+class NamazTimeApp extends StatefulWidget {
   const NamazTimeApp({super.key});
 
+  @override
+  State<NamazTimeApp> createState() => _NamazTimeAppState();
+}
+
+class _NamazTimeAppState extends State<NamazTimeApp> {
   static const _seed = Color(0xFF0F766E); // Deep teal.
+
+  ThemeMode _themeMode = ThemeMode.system;
+  String _timeFormat = 'system';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAppearance();
+    AppSettings.revision.addListener(_onSettingsChanged);
+  }
+
+  @override
+  void dispose() {
+    AppSettings.revision.removeListener(_onSettingsChanged);
+    super.dispose();
+  }
+
+  void _onSettingsChanged() {
+    unawaited(_loadAppearance());
+  }
+
+  Future<void> _loadAppearance() async {
+    final theme = await PrayerStore.loadThemeMode().catchError(
+      (_) => ThemeMode.system,
+    );
+    final format = await PrayerStore.loadTimeFormat().catchError(
+      (_) => 'system',
+    );
+    if (!mounted) return;
+    setState(() {
+      _themeMode = theme;
+      _timeFormat = format;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -109,6 +160,19 @@ class NamazTimeApp extends StatelessWidget {
           ),
         ),
       ),
+      themeMode: _themeMode,
+      // 12/24-hour format from Settings; 'system' leaves the device
+      // default alone.
+      builder: (context, child) {
+        if (child == null) return const SizedBox.shrink();
+        if (_timeFormat == 'system') return child;
+        return MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(alwaysUse24HourFormat: _timeFormat == '24'),
+          child: child,
+        );
+      },
       home: const HomePage(),
     );
   }

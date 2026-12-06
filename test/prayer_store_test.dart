@@ -46,6 +46,34 @@ void main() {
     expect(settings[Prayer.fajr]!.offsetMinutes, 5);
   });
 
+  test('theme mode defaults to system and round-trips', () async {
+    SharedPreferences.setMockInitialValues({});
+    expect(await PrayerStore.loadThemeMode(), ThemeMode.system);
+    await PrayerStore.saveThemeMode(ThemeMode.dark);
+    expect(await PrayerStore.loadThemeMode(), ThemeMode.dark);
+    await PrayerStore.saveThemeMode(ThemeMode.light);
+    expect(await PrayerStore.loadThemeMode(), ThemeMode.light);
+  });
+
+  test('unknown stored theme falls back to system', () async {
+    SharedPreferences.setMockInitialValues({'theme_mode': 'neon'});
+    expect(await PrayerStore.loadThemeMode(), ThemeMode.system);
+  });
+
+  test('time format defaults to system and round-trips', () async {
+    SharedPreferences.setMockInitialValues({});
+    expect(await PrayerStore.loadTimeFormat(), 'system');
+    await PrayerStore.saveTimeFormat('24');
+    expect(await PrayerStore.loadTimeFormat(), '24');
+    await PrayerStore.saveTimeFormat('12');
+    expect(await PrayerStore.loadTimeFormat(), '12');
+  });
+
+  test('unknown stored time format falls back to system', () async {
+    SharedPreferences.setMockInitialValues({'time_format': '13'});
+    expect(await PrayerStore.loadTimeFormat(), 'system');
+  });
+
   test('live notification defaults to on and persists off', () async {
     SharedPreferences.setMockInitialValues({});
     expect(await PrayerStore.loadLiveEnabled(), isTrue);

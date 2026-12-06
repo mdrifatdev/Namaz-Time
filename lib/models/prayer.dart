@@ -91,6 +91,24 @@ PrayerSettings defaultSettings() => {
       for (final prayer in Prayer.values) prayer: PrayerSetting.defaults(prayer),
     };
 
+/// True when the five prayer times run in order Fajr → Dhuhr → Asr →
+/// Maghrib → Isha. Times are set manually and the order can be broken
+/// (e.g. Fajr after Dhuhr); nextPrayer() and the progress bar then behave
+/// unexpectedly, so the UI warns instead of silently accepting it.
+bool isChronological(PrayerSettings settings) {
+  TimeOfDay? prev;
+  for (final prayer in Prayer.values) {
+    final time = settings[prayer]!.time;
+    if (prev != null &&
+        (time.hour < prev.hour ||
+            (time.hour == prev.hour && time.minute <= prev.minute))) {
+      return false;
+    }
+    prev = time;
+  }
+  return true;
+}
+
 /// The next upcoming prayer and the [DateTime] it starts.
 ({Prayer prayer, DateTime dateTime}) nextPrayer(
   PrayerSettings settings,
@@ -177,6 +195,17 @@ double prayerDayProgress(PrayerSettings settings, DateTime now) {
   final total = next.dateTime.difference(prev.dateTime).inSeconds;
   if (total <= 0) return 1;
   return (now.difference(prev.dateTime).inSeconds / total).clamp(0.0, 1.0);
+}
+
+/// Local UTC offset label, e.g. "UTC+06:00" — shown in the footer and in
+/// Settings so the user can see which timezone the prayer times are in.
+String utcOffsetLabel() {
+  final offset = DateTime.now().timeZoneOffset;
+  final sign = offset.isNegative ? '-' : '+';
+  final hours = offset.inHours.abs();
+  final minutes = offset.inMinutes.abs() % 60;
+  return 'UTC$sign${hours.toString().padLeft(2, '0')}:'
+      '${minutes.toString().padLeft(2, '0')}';
 }
 
 /// Human countdown, e.g. "2h 15m", "45m", "30s".

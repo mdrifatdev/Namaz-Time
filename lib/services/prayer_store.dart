@@ -70,6 +70,48 @@ class PrayerStore {
     await prefs.setBool(notificationsAskedKey, true);
   }
 
+  static const String themeModeKey = 'theme_mode';
+  static const String timeFormatKey = 'time_format';
+
+  static Future<ThemeMode> loadThemeMode() async {
+    final prefs = await SharedPreferences.getInstance();
+    return switch (prefs.getString(themeModeKey)) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+  }
+
+  static Future<void> saveThemeMode(ThemeMode mode) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      themeModeKey,
+      switch (mode) {
+        ThemeMode.light => 'light',
+        ThemeMode.dark => 'dark',
+        ThemeMode.system => 'system',
+      },
+    );
+  }
+
+  /// 'system' (device default), '12' or '24'. Unknown values fall back
+  /// to 'system'.
+  static Future<String> loadTimeFormat() async {
+    final prefs = await SharedPreferences.getInstance();
+    final value = prefs.getString(timeFormatKey);
+    if (value == '12') return '12';
+    if (value == '24') return '24';
+    return 'system';
+  }
+
+  static Future<void> saveTimeFormat(String value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      timeFormatKey,
+      (value == '12' || value == '24') ? value : 'system',
+    );
+  }
+
   static TimeOfDay? _parseTime(String value) {
     final parts = value.split(':');
     if (parts.length != 2) return null;

@@ -1,0 +1,150 @@
+import 'package:flutter/material.dart';
+
+import '../models/prayer.dart';
+import '../services/app_settings.dart';
+import '../services/prayer_store.dart';
+
+/// Settings: theme, 12/24-hour time format, and about info.
+///
+/// Language is intentionally not here: the app is English only, per the
+/// original spec. Notification sound and location are not settings either —
+/// reminders use the default notification sound and times are set manually,
+/// so there is no location to configure.
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key});
+
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  ThemeMode _themeMode = ThemeMode.system;
+  String _timeFormat = 'system';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final theme = await PrayerStore.loadThemeMode();
+    final format = await PrayerStore.loadTimeFormat();
+    if (!mounted) return;
+    setState(() {
+      _themeMode = theme;
+      _timeFormat = format;
+    });
+  }
+
+  Future<void> _setTheme(ThemeMode mode) async {
+    setState(() => _themeMode = mode);
+    await PrayerStore.saveThemeMode(mode);
+    AppSettings.notifyChanged();
+  }
+
+  Future<void> _setTimeFormat(String value) async {
+    setState(() => _timeFormat = value);
+    await PrayerStore.saveTimeFormat(value);
+    AppSettings.notifyChanged();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final sectionStyle = theme.textTheme.titleMedium?.copyWith(
+      fontWeight: FontWeight.w600,
+    );
+    return Scaffold(
+      appBar: AppBar(title: const Text('Settings')),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+        children: [
+          Text('Appearance', style: sectionStyle),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Theme'),
+                  const SizedBox(height: 8),
+                  SegmentedButton<ThemeMode>(
+                    segments: const [
+                      ButtonSegment(
+                        value: ThemeMode.system,
+                        label: Text('System'),
+                      ),
+                      ButtonSegment(
+                        value: ThemeMode.light,
+                        label: Text('Light'),
+                      ),
+                      ButtonSegment(
+                        value: ThemeMode.dark,
+                        label: Text('Dark'),
+                      ),
+                    ],
+                    selected: {_themeMode},
+                    onSelectionChanged: (selected) => _setTheme(selected.first),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text('Time format', style: sectionStyle),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('How prayer times are shown'),
+                  const SizedBox(height: 8),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(value: 'system', label: Text('System')),
+                      ButtonSegment(value: '12', label: Text('12-hour')),
+                      ButtonSegment(value: '24', label: Text('24-hour')),
+                    ],
+                    selected: {_timeFormat},
+                    onSelectionChanged: (selected) =>
+                        _setTimeFormat(selected.first),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text('About', style: sectionStyle),
+          const SizedBox(height: 8),
+          Card(
+            child: Column(
+              children: [
+                const ListTile(
+                  title: Text('Version'),
+                  trailing: Text(appVersion),
+                ),
+                ListTile(
+                  title: const Text('Timezone'),
+                  trailing: Text(utcOffsetLabel()),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Prayer times are set manually. Reminders repeat every day. '
+            'Times are shown in local time (${utcOffsetLabel()}).',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            textAlign: TextAlign.center,
+          ),
+        ],
+      ),
+    );
+  }
+}
