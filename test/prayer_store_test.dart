@@ -40,6 +40,12 @@ void main() {
     expect(settings[Prayer.dhuhr]!.offsetMinutes, 5);
   });
 
+  test('a stored offset outside the valid choices falls back to default', () async {
+    SharedPreferences.setMockInitialValues({'prayer_offset_fajr': 7});
+    final settings = await PrayerStore.load();
+    expect(settings[Prayer.fajr]!.offsetMinutes, 5);
+  });
+
   test('live notification defaults to on and persists off', () async {
     SharedPreferences.setMockInitialValues({});
     expect(await PrayerStore.loadLiveEnabled(), isTrue);

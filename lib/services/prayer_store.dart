@@ -25,7 +25,13 @@ class PrayerStore {
         time: storedTime == null
             ? defaults.time
             : _parseTime(storedTime) ?? defaults.time,
-        offsetMinutes: storedOffset ?? defaults.offsetMinutes,
+        // A stored offset outside the 0/5/10/15/30 choices (e.g. corrupt
+        // prefs) would crash the reminder dropdown, which requires its
+        // value to be one of its items — fall back to the default instead.
+        offsetMinutes: storedOffset != null &&
+                reminderOffsets.contains(storedOffset)
+            ? storedOffset
+            : defaults.offsetMinutes,
       );
     }
     return settings;

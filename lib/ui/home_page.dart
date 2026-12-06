@@ -17,7 +17,7 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> {
+class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   PrayerSettings _settings = defaultSettings();
   bool _liveEnabled = PrayerStore.liveDefault;
   bool _canScheduleExact = true;
@@ -26,22 +26,43 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
     // Ask for the notification permission once, after the first frame —
     // never at launch, so the permission dialog can never stall the UI.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _maybeRequestNotificationPermission();
     });
-    // Refresh the countdown text every second while on screen.
-    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted) setState(() {});
-    });
+    _startTicker();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _ticker?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The 1-second countdown ticker must not run while the app is in the
+    // background: it would rebuild the whole screen every second for
+    // nothing and keep the isolate busy (battery drain).
+    if (state == AppLifecycleState.resumed) {
+      _startTicker();
+      if (mounted) setState(() {});
+    } else {
+      _ticker?.cancel();
+      _ticker = null;
+    }
+  }
+
+  void _startTicker() {
+    _ticker?.cancel();
+    // Refresh the countdown text every second while on screen.
+    _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   Future<void> _load() async {
