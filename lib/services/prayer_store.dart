@@ -1,0 +1,62 @@
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/prayer.dart';
+
+/// Persists the prayer times, reminder offsets and the live-notification
+/// switch in SharedPreferences (local only, no account).
+class PrayerStore {
+  static String _timeKey(Prayer prayer) => 'prayer_time_${prayer.name}';
+  static String _offsetKey(Prayer prayer) => 'prayer_offset_${prayer.name}';
+  static const String liveKey = 'live_notification';
+
+  /// Live notification is on by default.
+  static const bool liveDefault = true;
+
+  static Future<PrayerSettings> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final settings = <Prayer, PrayerSetting>{};
+    for (final prayer in Prayer.values) {
+      final storedTime = prefs.getString(_timeKey(prayer));
+      final storedOffset = prefs.getInt(_offsetKey(prayer));
+      final defaults = PrayerSetting.defaults(prayer);
+      settings[prayer] = PrayerSetting(
+        time: storedTime == null
+            ? defaults.time
+            : _parseTime(storedTime) ?? defaults.time,
+        offsetMinutes: storedOffset ?? defaults.offsetMinutes,
+      );
+    }
+    return settings;
+  }
+
+  static Future<void> save(Prayer prayer, PrayerSetting setting) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _timeKey(prayer),
+      '${setting.time.hour.toString().padLeft(2, '0')}:'
+      '${setting.time.minute.toString().padLeft(2, '0')}',
+    );
+    await prefs.setInt(_offsetKey(prayer), setting.offsetMinutes);
+  }
+
+  static Future<bool> loadLiveEnabled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(liveKey) ?? liveDefault;
+  }
+
+  static Future<void> saveLiveEnabled(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(liveKey, enabled);
+  }
+
+  static TimeOfDay? _parseTime(String value) {
+    final parts = value.split(':');
+    if (parts.length != 2) return null;
+    final hour = int.tryParse(parts[0]);
+    final minute = int.tryParse(parts[1]);
+    if (hour == null || minute == null) return null;
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+    return TimeOfDay(hour: hour, minute: minute);
+  }
+}
