@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/prayer.dart';
 import '../services/app_settings.dart';
+import '../services/notification_service.dart';
 import '../services/prayer_store.dart';
 
 /// Settings: theme, 12/24-hour time format, and about info.
@@ -112,6 +113,39 @@ class _SettingsPageState extends State<SettingsPage> {
                     selected: {_timeFormat},
                     onSelectionChanged: (selected) =>
                         _setTimeFormat(selected.first),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Text('Notifications', style: sectionStyle),
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Prayer reminders play a sound and vibrate. The ongoing '
+                    'live notification stays silent on purpose — it updates '
+                    'every minute.',
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.tonal(
+                    onPressed: () async {
+                      await NotificationService.testSound();
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Test notification sent — did you hear it?',
+                          ),
+                        ),
+                      );
+                    },
+                    child: const Text('Test reminder sound'),
                   ),
                 ],
               ),

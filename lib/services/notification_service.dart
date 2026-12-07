@@ -13,7 +13,13 @@ class NotificationService {
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
 
-  static const String _channelId = 'namaz_reminders';
+  // v2: the v1 channel ('namaz_reminders') was created on first install
+  // and Android never lets code change an existing channel's settings —
+  // if it ever ended up muted on a phone, no update could un-mute it.
+  // A new channel id forces Android to create a fresh channel with the
+  // sound settings below. The old channel is deleted in init().
+  static const String _channelId = 'namaz_reminders_v2';
+  static const String _oldChannelId = 'namaz_reminders';
   static bool _initialized = false;
 
   /// In-flight init, shared by concurrent callers. main()'s startup
@@ -62,8 +68,14 @@ class NotificationService {
         'Prayer reminders',
         description: 'Daily reminder before each prayer time',
         importance: Importance.high,
+        playSound: true,
+        enableVibration: true,
       ),
     );
+    // Drop the old channel so it does not linger in system settings.
+    try {
+      await android?.deleteNotificationChannel(channelId: _oldChannelId);
+    } catch (_) {}
     _initialized = true;
   }
 
@@ -143,6 +155,8 @@ class NotificationService {
                 channelDescription: 'Daily reminder before each prayer time',
                 importance: Importance.high,
                 priority: Priority.high,
+                playSound: true,
+                enableVibration: true,
               ),
             ),
             androidScheduleMode: mode,
@@ -176,6 +190,31 @@ class NotificationService {
       scheduled = scheduled.add(const Duration(days: 1));
     }
     return scheduled;
+  }
+
+  /// Fires one immediate test notification with the exact same sound and
+  /// vibration as a real prayer reminder, so the user can check the sound
+  /// right away instead of waiting for the next prayer. Never throws.
+  static Future<void> testSound() async {
+    try {
+      await init();
+      await _plugin.show(
+        id: 999,
+        title: 'Namaz Time',
+        body: 'Test — this is how your prayer reminder will sound.',
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            _channelId,
+            'Prayer reminders',
+            channelDescription: 'Daily reminder before each prayer time',
+            importance: Importance.high,
+            priority: Priority.high,
+            playSound: true,
+            enableVibration: true,
+          ),
+        ),
+      );
+    } catch (_) {}
   }
 
   static Future<void> cancelAll() => _plugin.cancelAll();

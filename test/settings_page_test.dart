@@ -20,6 +20,11 @@ void main() {
     expect(find.text('System'), findsNWidgets(2));
     expect(find.text('12-hour'), findsOneWidget);
     expect(find.text('24-hour'), findsOneWidget);
-    expect(find.text('1.0.5'), findsOneWidget);
+    expect(find.text('Test reminder sound'), findsOneWidget);
+    // The About card sits below the fold (ListView builds lazily), so
+    // scroll it into view before looking for the version.
+    await tester.scrollUntilVisible(find.text('Version'), 300);
+    await tester.pumpAndSettle();
+    expect(find.text('1.0.6'), findsOneWidget);
   });
 }

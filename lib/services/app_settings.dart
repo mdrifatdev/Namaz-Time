@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 /// App version shown in Settings. Bump with pubspec.yaml.
-const String appVersion = '1.0.5';
+const String appVersion = '1.0.6';
 
 /// Notifies the app shell when appearance settings change, so MaterialApp
 /// rebuilds with the new theme / time format without restarting the app.
