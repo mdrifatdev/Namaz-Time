@@ -45,7 +45,12 @@ Future<void> _startupServices() async {
     if (await PrayerStore.loadLiveEnabled()) {
       await LiveNotificationService.start();
     }
-  } catch (_) {}
+  } catch (e) {
+    // The live notification is best-effort, but a failed start must at
+    // least be visible in debug logs — a swallowed error here once hid
+    // the missing service declaration for four releases.
+    debugPrint('Live notification failed to start: $e');
+  }
 }
 
 /// Runs headlessly when the phone boots (see BootReceiver in AndroidManifest):

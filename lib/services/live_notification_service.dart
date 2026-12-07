@@ -54,6 +54,8 @@ class LiveNotificationService {
       serviceId: 1001,
       notificationTitle: 'Namaz Time',
       notificationText: liveNotificationText(settings, DateTime.now()),
+      // Explicit type matching the manifest declaration (dataSync).
+      serviceTypes: const [ForegroundServiceTypes.dataSync],
       callback: _liveTaskCallback,
     );
   }

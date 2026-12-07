@@ -20,6 +20,6 @@ void main() {
     expect(find.text('System'), findsNWidgets(2));
     expect(find.text('12-hour'), findsOneWidget);
     expect(find.text('24-hour'), findsOneWidget);
-    expect(find.text('1.0.4'), findsOneWidget);
+    expect(find.text('1.0.5'), findsOneWidget);
   });
 }

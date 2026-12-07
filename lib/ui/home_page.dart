@@ -142,6 +142,18 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await PrayerStore.saveLiveEnabled(enabled);
     if (enabled) {
       await LiveNotificationService.start();
+      // The service can fail to start (e.g. missing manifest entry) — the
+      // switch must not claim to be on when nothing is actually running.
+      if (!await LiveNotificationService.isRunning) {
+        if (!mounted) return;
+        setState(() => _liveEnabled = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Live notification could not be started.'),
+          ),
+        );
+        await PrayerStore.saveLiveEnabled(false);
+      }
     } else {
       await LiveNotificationService.stop();
     }
