@@ -128,7 +128,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Prayer reminders play a sound and vibrate. The ongoing '
+                    'Prayer reminders play a long sound (26 seconds) and '
+                    'vibrate. The ongoing '
                     'live notification stays silent on purpose — it updates '
                     'every minute.',
                   ),

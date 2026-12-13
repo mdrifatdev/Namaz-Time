@@ -13,13 +13,17 @@ class NotificationService {
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
 
-  // v2: the v1 channel ('namaz_reminders') was created on first install
-  // and Android never lets code change an existing channel's settings —
-  // if it ever ended up muted on a phone, no update could un-mute it.
-  // A new channel id forces Android to create a fresh channel with the
-  // sound settings below. The old channel is deleted in init().
-  static const String _channelId = 'namaz_reminders_v2';
-  static const String _oldChannelId = 'namaz_reminders';
+  // v3: reminders now play a long custom sound
+  // (res/raw/prayer_reminder_long.mp3, 26 seconds) instead of the short
+  // system ping. A channel's sound is fixed when Android first creates
+  // the channel and code can never change it afterwards, so every sound
+  // change needs a fresh channel id. The old channels are deleted in
+  // init() so they do not linger in system settings.
+  static const String _channelId = 'namaz_reminders_v3';
+  static const List<String> _oldChannelIds = [
+    'namaz_reminders_v2',
+    'namaz_reminders',
+  ];
   static bool _initialized = false;
 
   /// In-flight init, shared by concurrent callers. main()'s startup
@@ -69,13 +73,16 @@ class NotificationService {
         description: 'Daily reminder before each prayer time',
         importance: Importance.high,
         playSound: true,
+        sound: RawResourceAndroidNotificationSound('prayer_reminder_long'),
         enableVibration: true,
       ),
     );
-    // Drop the old channel so it does not linger in system settings.
-    try {
-      await android?.deleteNotificationChannel(channelId: _oldChannelId);
-    } catch (_) {}
+    // Drop the old channels so they do not linger in system settings.
+    for (final oldId in _oldChannelIds) {
+      try {
+        await android?.deleteNotificationChannel(channelId: oldId);
+      } catch (_) {}
+    }
     _initialized = true;
   }
 
@@ -156,6 +163,9 @@ class NotificationService {
                 importance: Importance.high,
                 priority: Priority.high,
                 playSound: true,
+                sound: RawResourceAndroidNotificationSound(
+                  'prayer_reminder_long',
+                ),
                 enableVibration: true,
               ),
             ),
@@ -210,6 +220,9 @@ class NotificationService {
             importance: Importance.high,
             priority: Priority.high,
             playSound: true,
+            sound: RawResourceAndroidNotificationSound(
+              'prayer_reminder_long',
+            ),
             enableVibration: true,
           ),
         ),

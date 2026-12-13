@@ -54,8 +54,10 @@ class LiveNotificationService {
       serviceId: 1001,
       notificationTitle: 'Namaz Time',
       notificationText: liveNotificationText(settings, DateTime.now()),
-      // Explicit type matching the manifest declaration (dataSync).
-      serviceTypes: const [ForegroundServiceTypes.dataSync],
+      // Explicit type matching the manifest declaration (specialUse).
+      // Not dataSync: Android 15+ stops dataSync foreground services
+      // after 6 hours, which would kill the live notification.
+      serviceTypes: const [ForegroundServiceTypes.specialUse],
       callback: _liveTaskCallback,
     );
   }

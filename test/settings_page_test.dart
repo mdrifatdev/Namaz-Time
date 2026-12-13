@@ -25,6 +25,6 @@ void main() {
     // scroll it into view before looking for the version.
     await tester.scrollUntilVisible(find.text('Version'), 300);
     await tester.pumpAndSettle();
-    expect(find.text('1.0.6'), findsOneWidget);
+    expect(find.text('1.0.7'), findsOneWidget);
   });
 }
