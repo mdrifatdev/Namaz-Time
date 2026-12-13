@@ -6,27 +6,27 @@ import 'package:namaztime/models/prayer.dart';
 /// previous prayer to the next one, as a 0.0–1.0 fraction.
 void main() {
   PrayerSettings settings() => {
-        Prayer.fajr: const PrayerSetting(
-          time: TimeOfDay(hour: 5, minute: 0),
-          offsetMinutes: 5,
-        ),
-        Prayer.dhuhr: const PrayerSetting(
-          time: TimeOfDay(hour: 12, minute: 15),
-          offsetMinutes: 5,
-        ),
-        Prayer.asr: const PrayerSetting(
-          time: TimeOfDay(hour: 16, minute: 0),
-          offsetMinutes: 5,
-        ),
-        Prayer.maghrib: const PrayerSetting(
-          time: TimeOfDay(hour: 17, minute: 45),
-          offsetMinutes: 5,
-        ),
-        Prayer.isha: const PrayerSetting(
-          time: TimeOfDay(hour: 19, minute: 30),
-          offsetMinutes: 5,
-        ),
-      };
+    Prayer.fajr: const PrayerSetting(
+      time: TimeOfDay(hour: 5, minute: 0),
+      offsetMinutes: 5,
+    ),
+    Prayer.dhuhr: const PrayerSetting(
+      time: TimeOfDay(hour: 12, minute: 15),
+      offsetMinutes: 5,
+    ),
+    Prayer.asr: const PrayerSetting(
+      time: TimeOfDay(hour: 16, minute: 0),
+      offsetMinutes: 5,
+    ),
+    Prayer.maghrib: const PrayerSetting(
+      time: TimeOfDay(hour: 17, minute: 45),
+      offsetMinutes: 5,
+    ),
+    Prayer.isha: const PrayerSetting(
+      time: TimeOfDay(hour: 19, minute: 30),
+      offsetMinutes: 5,
+    ),
+  };
 
   test('mid-morning: previous is Fajr, next is Dhuhr, halfway through', () {
     final s = settings();

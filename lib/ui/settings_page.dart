@@ -30,15 +30,19 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _load() async {
-    final theme = await PrayerStore.loadThemeMode();
-    final format = await PrayerStore.loadTimeFormat();
-    final sound = await PrayerStore.loadSoundLength();
-    if (!mounted) return;
-    setState(() {
-      _themeMode = theme;
-      _timeFormat = format;
-      _soundLength = sound;
-    });
+    try {
+      final theme = await PrayerStore.loadThemeMode();
+      final format = await PrayerStore.loadTimeFormat();
+      final sound = await PrayerStore.loadSoundLength();
+      if (!mounted) return;
+      setState(() {
+        _themeMode = theme;
+        _timeFormat = format;
+        _soundLength = sound;
+      });
+    } catch (_) {
+      // Defaults stay on screen; a storage failure must not blank the UI.
+    }
   }
 
   Future<void> _setTheme(ThemeMode mode) async {
@@ -64,8 +68,10 @@ class _SettingsPageState extends State<SettingsPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final sectionStyle = theme.textTheme.titleMedium?.copyWith(
-      fontWeight: FontWeight.w600,
+    final sectionStyle = theme.textTheme.titleSmall?.copyWith(
+      fontWeight: FontWeight.w700,
+      color: theme.colorScheme.primary,
+      letterSpacing: 0.5,
     );
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
@@ -86,14 +92,17 @@ class _SettingsPageState extends State<SettingsPage> {
                     segments: const [
                       ButtonSegment(
                         value: ThemeMode.system,
+                        icon: Icon(Icons.brightness_auto_outlined),
                         label: Text('System'),
                       ),
                       ButtonSegment(
                         value: ThemeMode.light,
+                        icon: Icon(Icons.light_mode_outlined),
                         label: Text('Light'),
                       ),
                       ButtonSegment(
                         value: ThemeMode.dark,
+                        icon: Icon(Icons.dark_mode_outlined),
                         label: Text('Dark'),
                       ),
                     ],
@@ -158,7 +167,8 @@ class _SettingsPageState extends State<SettingsPage> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  FilledButton.tonal(
+                  FilledButton.tonalIcon(
+                    icon: const Icon(Icons.volume_up_outlined),
                     onPressed: () async {
                       await NotificationService.testSound();
                       if (!context.mounted) return;
@@ -170,7 +180,7 @@ class _SettingsPageState extends State<SettingsPage> {
                         ),
                       );
                     },
-                    child: const Text('Test reminder sound'),
+                    label: const Text('Test reminder sound'),
                   ),
                 ],
               ),

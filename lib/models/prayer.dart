@@ -5,33 +5,33 @@ enum Prayer { fajr, dhuhr, asr, maghrib, isha }
 
 extension PrayerInfo on Prayer {
   String get label => switch (this) {
-        Prayer.fajr => 'Fajr',
-        Prayer.dhuhr => 'Dhuhr',
-        Prayer.asr => 'Asr',
-        Prayer.maghrib => 'Maghrib',
-        Prayer.isha => 'Isha',
-      };
+    Prayer.fajr => 'Fajr',
+    Prayer.dhuhr => 'Dhuhr',
+    Prayer.asr => 'Asr',
+    Prayer.maghrib => 'Maghrib',
+    Prayer.isha => 'Isha',
+  };
 
   /// Icon shown next to the prayer on the home screen.
   IconData get icon => switch (this) {
-        Prayer.fajr => Icons.nightlight_round,
-        Prayer.dhuhr => Icons.wb_sunny_outlined,
-        Prayer.asr => Icons.wb_sunny,
-        Prayer.maghrib => Icons.wb_twilight,
-        Prayer.isha => Icons.nights_stay_outlined,
-      };
+    Prayer.fajr => Icons.nightlight_round,
+    Prayer.dhuhr => Icons.wb_sunny_outlined,
+    Prayer.asr => Icons.wb_sunny,
+    Prayer.maghrib => Icons.wb_twilight,
+    Prayer.isha => Icons.nights_stay_outlined,
+  };
 
   /// Notification id used for this prayer's daily reminder.
   int get notificationId => index;
 
   /// Default start time (Bangladesh). The user changes these.
   TimeOfDay get defaultTime => switch (this) {
-        Prayer.fajr => const TimeOfDay(hour: 5, minute: 0),
-        Prayer.dhuhr => const TimeOfDay(hour: 12, minute: 15),
-        Prayer.asr => const TimeOfDay(hour: 16, minute: 0),
-        Prayer.maghrib => const TimeOfDay(hour: 17, minute: 45),
-        Prayer.isha => const TimeOfDay(hour: 19, minute: 30),
-      };
+    Prayer.fajr => const TimeOfDay(hour: 5, minute: 0),
+    Prayer.dhuhr => const TimeOfDay(hour: 12, minute: 15),
+    Prayer.asr => const TimeOfDay(hour: 16, minute: 0),
+    Prayer.maghrib => const TimeOfDay(hour: 17, minute: 45),
+    Prayer.isha => const TimeOfDay(hour: 19, minute: 30),
+  };
 }
 
 /// Reminder offsets the user can pick, in minutes before the prayer time.
@@ -41,24 +41,38 @@ const List<int> reminderOffsets = [0, 5, 10, 15, 30];
 /// Default reminder offset (minutes before the prayer time).
 const int defaultOffsetMinutes = 5;
 
-/// One prayer's settings: its start time and how many minutes before it the
-/// reminder notification should fire.
+/// One prayer's settings: its start time, whether its reminder is on,
+/// and how many minutes before it the reminder notification should fire.
 class PrayerSetting {
-  const PrayerSetting({required this.time, required this.offsetMinutes});
+  const PrayerSetting({
+    required this.time,
+    required this.offsetMinutes,
+    this.reminderEnabled = true,
+  });
 
-  factory PrayerSetting.defaults(Prayer prayer) =>
-      PrayerSetting(time: prayer.defaultTime, offsetMinutes: defaultOffsetMinutes);
+  factory PrayerSetting.defaults(Prayer prayer) => PrayerSetting(
+    time: prayer.defaultTime,
+    offsetMinutes: defaultOffsetMinutes,
+  );
 
   final TimeOfDay time;
 
   /// Minutes before [time] the notification fires. 0 = at the prayer time.
   final int offsetMinutes;
 
-  PrayerSetting copyWith({TimeOfDay? time, int? offsetMinutes}) =>
-      PrayerSetting(
-        time: time ?? this.time,
-        offsetMinutes: offsetMinutes ?? this.offsetMinutes,
-      );
+  /// False turns this prayer's reminder off entirely (the prayer time
+  /// itself still shows everywhere; only the alarm is silenced).
+  final bool reminderEnabled;
+
+  PrayerSetting copyWith({
+    TimeOfDay? time,
+    int? offsetMinutes,
+    bool? reminderEnabled,
+  }) => PrayerSetting(
+    time: time ?? this.time,
+    offsetMinutes: offsetMinutes ?? this.offsetMinutes,
+    reminderEnabled: reminderEnabled ?? this.reminderEnabled,
+  );
 
   /// The wall-clock time the notification fires today (prayer time minus
   /// the offset). Can be on the previous calendar day when the offset
@@ -82,14 +96,24 @@ class PrayerSetting {
   /// Short label shown on the home screen, e.g. "5 min before".
   String get offsetLabel =>
       offsetMinutes == 0 ? 'At prayer time' : '$offsetMinutes min before';
+
+  /// Reminder state for the home screen: the offset, or "Reminder off".
+  String get reminderLabel => reminderEnabled ? offsetLabel : 'Reminder off';
 }
+
+/// The prayers whose reminder is switched on — exactly the ones
+/// NotificationService schedules alarms for.
+List<Prayer> prayersWithReminders(PrayerSettings settings) => [
+  for (final prayer in Prayer.values)
+    if (settings[prayer]?.reminderEnabled ?? false) prayer,
+];
 
 /// All five prayers' settings.
 typedef PrayerSettings = Map<Prayer, PrayerSetting>;
 
 PrayerSettings defaultSettings() => {
-      for (final prayer in Prayer.values) prayer: PrayerSetting.defaults(prayer),
-    };
+  for (final prayer in Prayer.values) prayer: PrayerSetting.defaults(prayer),
+};
 
 /// True when the five prayer times run in order Fajr → Dhuhr → Asr →
 /// Maghrib → Isha. Times are set manually and the order can be broken
@@ -140,10 +164,38 @@ bool isChronological(PrayerSettings settings) {
   );
 }
 
-/// Text for the live notification, e.g. "Next: Fajr in 2h 15m".
-String liveNotificationText(PrayerSettings settings, DateTime now) {
+/// Title for the live notification, e.g. "Fajr in 2h 15m".
+String liveNotificationTitle(PrayerSettings settings, DateTime now) {
   final next = nextPrayer(settings, now);
-  return 'Next: ${next.prayer.label} in ${formatCountdown(next.dateTime.difference(now))}';
+  return '${next.prayer.label} in ${formatCountdown(next.dateTime.difference(now))}';
+}
+
+/// Body for the live notification, e.g.
+/// "Prayer at 5:00 AM • Reminder 5 min before".
+String liveNotificationText(
+  PrayerSettings settings,
+  DateTime now, {
+  String timeFormat = 'system',
+}) {
+  final next = nextPrayer(settings, now);
+  final setting = settings[next.prayer]!;
+  final reminder = setting.reminderEnabled
+      ? 'Reminder ${setting.offsetLabel.toLowerCase()}'
+      : 'Reminder off';
+  return 'Prayer at ${formatTimeLabel(setting.time, timeFormat)} • $reminder';
+}
+
+/// Formats a prayer time without a BuildContext (the live notification
+/// runs in a background isolate). [timeFormat] is the Settings choice:
+/// '12', '24', or 'system' (treated as 12-hour here).
+String formatTimeLabel(TimeOfDay time, String timeFormat) {
+  final minute = time.minute.toString().padLeft(2, '0');
+  if (timeFormat == '24') {
+    return '${time.hour.toString().padLeft(2, '0')}:$minute';
+  }
+  final hour12 = time.hour % 12 == 0 ? 12 : time.hour % 12;
+  final suffix = time.hour < 12 ? 'AM' : 'PM';
+  return '$hour12:$minute $suffix';
 }
 
 /// The most recent prayer at or before [now] and the [DateTime] it started.

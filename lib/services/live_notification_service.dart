@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import '../models/prayer.dart';
@@ -12,6 +13,13 @@ import 'prayer_store.dart';
 /// closed. Tapping the notification opens the app.
 class LiveNotificationService {
   static bool _initialized = false;
+
+  /// Crescent small icon (see the meta-data in AndroidManifest.xml),
+  /// tinted with the app's deep teal.
+  static const _icon = NotificationIcon(
+    metaDataName: 'com.mdrifatdev.namaztime.service.NOTIFICATION_ICON',
+    backgroundColor: Color(0xFF0F766E),
+  );
 
   static void init() {
     if (_initialized) return;
@@ -46,18 +54,24 @@ class LiveNotificationService {
     _initialized = true;
   }
 
-  static Future<bool> get isRunning =>
-      FlutterForegroundTask.isRunningService;
+  static Future<bool> get isRunning => FlutterForegroundTask.isRunningService;
 
   /// Starts the live notification. No-op if it is already running.
   static Future<void> start() async {
     init();
     if (await FlutterForegroundTask.isRunningService) return;
     final settings = await PrayerStore.load();
+    final timeFormat = await PrayerStore.loadTimeFormat();
+    final now = DateTime.now();
     await FlutterForegroundTask.startService(
       serviceId: 1001,
-      notificationTitle: 'Namaz Time',
-      notificationText: liveNotificationText(settings, DateTime.now()),
+      notificationTitle: liveNotificationTitle(settings, now),
+      notificationText: liveNotificationText(
+        settings,
+        now,
+        timeFormat: timeFormat,
+      ),
+      notificationIcon: _icon,
       // Explicit type matching the manifest declaration (specialUse).
       // Not dataSync: Android 15+ stops dataSync foreground services
       // after 6 hours, which would kill the live notification.
@@ -77,9 +91,16 @@ class LiveNotificationService {
   static Future<void> update() async {
     if (!await FlutterForegroundTask.isRunningService) return;
     final settings = await PrayerStore.load();
+    final timeFormat = await PrayerStore.loadTimeFormat();
+    final now = DateTime.now();
     await FlutterForegroundTask.updateService(
-      notificationTitle: 'Namaz Time',
-      notificationText: liveNotificationText(settings, DateTime.now()),
+      notificationTitle: liveNotificationTitle(settings, now),
+      notificationText: liveNotificationText(
+        settings,
+        now,
+        timeFormat: timeFormat,
+      ),
+      notificationIcon: _icon,
     );
   }
 }
@@ -117,9 +138,16 @@ class _LiveTaskHandler extends TaskHandler {
   Future<void> _refresh() async {
     try {
       final settings = await PrayerStore.load();
+      final timeFormat = await PrayerStore.loadTimeFormat();
+      final now = DateTime.now();
       await FlutterForegroundTask.updateService(
-        notificationTitle: 'Namaz Time',
-        notificationText: liveNotificationText(settings, DateTime.now()),
+        notificationTitle: liveNotificationTitle(settings, now),
+        notificationText: liveNotificationText(
+          settings,
+          now,
+          timeFormat: timeFormat,
+        ),
+        notificationIcon: LiveNotificationService._icon,
       );
     } catch (_) {
       // The service retries on the next minute tick.

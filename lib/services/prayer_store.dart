@@ -9,6 +9,8 @@ import '../models/reminder_sound.dart';
 class PrayerStore {
   static String _timeKey(Prayer prayer) => 'prayer_time_${prayer.name}';
   static String _offsetKey(Prayer prayer) => 'prayer_offset_${prayer.name}';
+  static String _enabledKey(Prayer prayer) =>
+      'prayer_reminder_enabled_${prayer.name}';
   static const String liveKey = 'live_notification';
   static const String notificationsAskedKey = 'notifications_permission_asked';
 
@@ -29,10 +31,12 @@ class PrayerStore {
         // A stored offset outside the 0/5/10/15/30 choices (e.g. corrupt
         // prefs) would crash the reminder dropdown, which requires its
         // value to be one of its items — fall back to the default instead.
-        offsetMinutes: storedOffset != null &&
-                reminderOffsets.contains(storedOffset)
+        offsetMinutes:
+            storedOffset != null && reminderOffsets.contains(storedOffset)
             ? storedOffset
             : defaults.offsetMinutes,
+        // Reminders are on until the user switches a specific one off.
+        reminderEnabled: prefs.getBool(_enabledKey(prayer)) ?? true,
       );
     }
     return settings;
@@ -46,6 +50,7 @@ class PrayerStore {
       '${setting.time.minute.toString().padLeft(2, '0')}',
     );
     await prefs.setInt(_offsetKey(prayer), setting.offsetMinutes);
+    await prefs.setBool(_enabledKey(prayer), setting.reminderEnabled);
   }
 
   static Future<bool> loadLiveEnabled() async {
@@ -98,14 +103,11 @@ class PrayerStore {
 
   static Future<void> saveThemeMode(ThemeMode mode) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      themeModeKey,
-      switch (mode) {
-        ThemeMode.light => 'light',
-        ThemeMode.dark => 'dark',
-        ThemeMode.system => 'system',
-      },
-    );
+    await prefs.setString(themeModeKey, switch (mode) {
+      ThemeMode.light => 'light',
+      ThemeMode.dark => 'dark',
+      ThemeMode.system => 'system',
+    });
   }
 
   /// 'system' (device default), '12' or '24'. Unknown values fall back

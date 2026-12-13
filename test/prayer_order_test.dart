@@ -13,12 +13,12 @@ void main() {
     TimeOfDay maghrib = const TimeOfDay(hour: 17, minute: 45),
     TimeOfDay isha = const TimeOfDay(hour: 19, minute: 30),
   }) => {
-        Prayer.fajr: PrayerSetting(time: fajr, offsetMinutes: 5),
-        Prayer.dhuhr: PrayerSetting(time: dhuhr, offsetMinutes: 5),
-        Prayer.asr: PrayerSetting(time: asr, offsetMinutes: 5),
-        Prayer.maghrib: PrayerSetting(time: maghrib, offsetMinutes: 5),
-        Prayer.isha: PrayerSetting(time: isha, offsetMinutes: 5),
-      };
+    Prayer.fajr: PrayerSetting(time: fajr, offsetMinutes: 5),
+    Prayer.dhuhr: PrayerSetting(time: dhuhr, offsetMinutes: 5),
+    Prayer.asr: PrayerSetting(time: asr, offsetMinutes: 5),
+    Prayer.maghrib: PrayerSetting(time: maghrib, offsetMinutes: 5),
+    Prayer.isha: PrayerSetting(time: isha, offsetMinutes: 5),
+  };
 
   test('defaults are chronological', () {
     expect(isChronological(settingsWith()), isTrue);
@@ -26,27 +26,21 @@ void main() {
 
   test('Fajr after Dhuhr is not chronological', () {
     expect(
-      isChronological(
-        settingsWith(fajr: const TimeOfDay(hour: 13, minute: 0)),
-      ),
+      isChronological(settingsWith(fajr: const TimeOfDay(hour: 13, minute: 0))),
       isFalse,
     );
   });
 
   test('Isha before Maghrib is not chronological', () {
     expect(
-      isChronological(
-        settingsWith(isha: const TimeOfDay(hour: 17, minute: 0)),
-      ),
+      isChronological(settingsWith(isha: const TimeOfDay(hour: 17, minute: 0))),
       isFalse,
     );
   });
 
   test('two prayers at the same time are not chronological', () {
     expect(
-      isChronological(
-        settingsWith(asr: const TimeOfDay(hour: 12, minute: 15)),
-      ),
+      isChronological(settingsWith(asr: const TimeOfDay(hour: 12, minute: 15))),
       isFalse,
     );
   });

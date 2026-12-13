@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show Color;
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
@@ -68,13 +69,15 @@ class NotificationService {
       // timezone cannot be read; scheduling still works.
     }
     const androidSettings = AndroidInitializationSettings(
-      '@mipmap/ic_launcher',
+      '@drawable/ic_notification',
     );
     await _plugin.initialize(
       settings: const InitializationSettings(android: androidSettings),
     );
-    final android = _plugin.resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>();
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
     for (final sound in ReminderSound.values) {
       await android?.createNotificationChannel(
         AndroidNotificationChannel(
@@ -97,24 +100,49 @@ class NotificationService {
     _initialized = true;
   }
 
-  /// Asks for the notification permission (Android 13+) and the exact-alarm
-  /// permission (Android 12+). Never throws; a denied permission just means
-  /// reminders may not fire on time.
+  /// Asks for the notification permission (Android 13+) and, only if it
+  /// is actually missing, the exact-alarm permission (Android 12+).
+  /// With USE_EXACT_ALARM declared, exact alarms are granted
+  /// automatically, so the settings page must never be opened for them.
+  /// Never throws; a denied permission just means reminders may not
+  /// fire on time.
   static Future<void> requestPermissions() async {
     try {
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       if (android == null) return;
       await android.requestNotificationsPermission();
-      await android.requestExactAlarmsPermission();
+      if (!await canScheduleExact()) {
+        await android.requestExactAlarmsPermission();
+      }
     } catch (_) {}
+  }
+
+  /// True when notifications are allowed for the app. When this is
+  /// false, reminders are scheduled but Android silently drops them —
+  /// the home screen shows a warning banner in that case.
+  static Future<bool> areNotificationsEnabled() async {
+    try {
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
+      if (android == null) return true;
+      return await android.areNotificationsEnabled() ?? true;
+    } catch (_) {
+      return true;
+    }
   }
 
   /// True when the app may schedule exact alarms (Android 12+).
   static Future<bool> canScheduleExact() async {
     try {
-      final android = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
+      final android = _plugin
+          .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin
+          >();
       if (android == null) return true;
       return await android.canScheduleExactNotifications() ?? true;
     } catch (_) {
@@ -129,8 +157,8 @@ class NotificationService {
   /// launch, before the UI ever opened. Inexact alarms need no permission.
   static AndroidScheduleMode scheduleModeFor(bool canScheduleExact) =>
       canScheduleExact
-          ? AndroidScheduleMode.exactAllowWhileIdle
-          : AndroidScheduleMode.inexactAllowWhileIdle;
+      ? AndroidScheduleMode.exactAllowWhileIdle
+      : AndroidScheduleMode.inexactAllowWhileIdle;
 
   /// Serializes scheduling: main()'s startup, bootReschedule() and the
   /// foreground task's onStart() can all ask for a re-schedule at once, and
@@ -158,28 +186,20 @@ class NotificationService {
       final mode = scheduleModeFor(await canScheduleExact());
       final sound = await PrayerStore.loadSoundLength();
       final now = tz.TZDateTime.now(tz.local);
-      for (final prayer in Prayer.values) {
+      // Only prayers whose reminder is switched on get an alarm; a
+      // switched-off prayer must stay silent.
+      for (final prayer in prayersWithReminders(settings)) {
         final setting = settings[prayer]!;
         final first = _nextNotificationTime(setting, now);
         try {
           await _plugin.zonedSchedule(
             id: prayer.notificationId,
-            title: 'Namaz Time',
+            title: '${prayer.label} prayer',
             body: setting.notificationBody(prayer.label),
             scheduledDate: first,
-            notificationDetails: NotificationDetails(
-              android: AndroidNotificationDetails(
-                sound.channelId,
-                'Prayer reminders (${sound.label})',
-                channelDescription: 'Daily reminder before each prayer time',
-                importance: Importance.high,
-                priority: Priority.high,
-                playSound: true,
-                sound: RawResourceAndroidNotificationSound(
-                  sound.resourceName,
-                ),
-                enableVibration: true,
-              ),
+            notificationDetails: _reminderDetails(
+              sound,
+              bigText: setting.notificationBody(prayer.label),
             ),
             androidScheduleMode: mode,
             matchDateTimeComponents: DateTimeComponents.time,
@@ -225,20 +245,40 @@ class NotificationService {
         id: 999,
         title: 'Namaz Time',
         body: 'Test — this is how your prayer reminder will sound.',
-        notificationDetails: NotificationDetails(
-          android: AndroidNotificationDetails(
-            sound.channelId,
-            'Prayer reminders (${sound.label})',
-            channelDescription: 'Daily reminder before each prayer time',
-            importance: Importance.high,
-            priority: Priority.high,
-            playSound: true,
-            sound: RawResourceAndroidNotificationSound(sound.resourceName),
-            enableVibration: true,
-          ),
+        notificationDetails: _reminderDetails(
+          sound,
+          bigText: 'Test — this is how your prayer reminder will sound.',
         ),
       );
     } catch (_) {}
+  }
+
+  /// M3-styled reminder notification: crescent small icon tinted deep
+  /// teal, expandable big-text body, alarm category so it behaves like
+  /// an alarm clock alert. Shared by real reminders and the test sound
+  /// so what the user tests is exactly what rings.
+  static NotificationDetails _reminderDetails(
+    ReminderSound sound, {
+    required String bigText,
+  }) {
+    return NotificationDetails(
+      android: AndroidNotificationDetails(
+        sound.channelId,
+        'Prayer reminders (${sound.label})',
+        channelDescription: 'Daily reminder before each prayer time',
+        importance: Importance.high,
+        priority: Priority.high,
+        playSound: true,
+        sound: RawResourceAndroidNotificationSound(sound.resourceName),
+        enableVibration: true,
+        icon: '@drawable/ic_notification',
+        color: const Color(0xFF0F766E),
+        subText: 'Namaz Time',
+        category: AndroidNotificationCategory.alarm,
+        visibility: NotificationVisibility.public,
+        styleInformation: BigTextStyleInformation(bigText),
+      ),
+    );
   }
 
   static Future<void> cancelAll() => _plugin.cancelAll();

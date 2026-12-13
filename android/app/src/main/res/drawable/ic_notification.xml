@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Monochrome crescent used as the notification small icon. Android
+     renders small icons as an alpha silhouette, so this is a plain
+     white shape; the system tints it with the notification colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M20.7,14.2A9,9 0 1,1 9.8,3.3a8,8 0 1,0 10.9,10.9z" />
+</vector>

@@ -22,6 +22,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   PrayerSettings _settings = defaultSettings();
   bool _liveEnabled = PrayerStore.liveDefault;
   bool _canScheduleExact = true;
+  bool _notificationsEnabled = true;
   Timer? _ticker;
 
   @override
@@ -67,15 +68,22 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _load() async {
-    final settings = await PrayerStore.load();
-    final liveEnabled = await PrayerStore.loadLiveEnabled();
-    final canExact = await NotificationService.canScheduleExact();
-    if (!mounted) return;
-    setState(() {
-      _settings = settings;
-      _liveEnabled = liveEnabled;
-      _canScheduleExact = canExact;
-    });
+    try {
+      final settings = await PrayerStore.load();
+      final liveEnabled = await PrayerStore.loadLiveEnabled();
+      final canExact = await NotificationService.canScheduleExact();
+      final notificationsEnabled =
+          await NotificationService.areNotificationsEnabled();
+      if (!mounted) return;
+      setState(() {
+        _settings = settings;
+        _liveEnabled = liveEnabled;
+        _canScheduleExact = canExact;
+        _notificationsEnabled = notificationsEnabled;
+      });
+    } catch (_) {
+      // Defaults stay on screen; a storage failure must not blank the UI.
+    }
   }
 
   Future<void> _maybeRequestNotificationPermission() async {
@@ -94,8 +102,25 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _applyChange() async {
-    await NotificationService.scheduleAll(_settings);
-    await LiveNotificationService.update();
+    try {
+      await NotificationService.scheduleAll(_settings);
+      await LiveNotificationService.update();
+    } catch (_) {
+      // Re-scheduling is best-effort; it also runs on every app start.
+    }
+  }
+
+  /// Switches one prayer's reminder on or off. The prayer time itself
+  /// stays; only that prayer's alarm is silenced or restored.
+  Future<void> _toggleReminder(Prayer prayer, bool enabled) async {
+    setState(() {
+      _settings = {
+        ..._settings,
+        prayer: _settings[prayer]!.copyWith(reminderEnabled: enabled),
+      };
+    });
+    await PrayerStore.save(prayer, _settings[prayer]!);
+    await _applyChange();
   }
 
   Future<void> _pickTime(Prayer prayer) async {
@@ -106,7 +131,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
     if (picked == null || !mounted) return;
     setState(() {
-      _settings = {..._settings, prayer: _settings[prayer]!.copyWith(time: picked)};
+      _settings = {
+        ..._settings,
+        prayer: _settings[prayer]!.copyWith(time: picked),
+      };
     });
     await PrayerStore.save(prayer, _settings[prayer]!);
     await _applyChange();
@@ -167,6 +195,28 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (canExact) await NotificationService.scheduleAll(_settings);
   }
 
+  /// Re-asks for the notification permission from the warning banner.
+  /// Android stops showing the dialog after repeated denials, so if it
+  /// is still off afterwards, point the user at the system settings.
+  Future<void> _requestNotifications() async {
+    await NotificationService.requestPermissions();
+    final enabled = await NotificationService.areNotificationsEnabled();
+    if (!mounted) return;
+    setState(() => _notificationsEnabled = enabled);
+    if (enabled) {
+      await NotificationService.scheduleAll(_settings);
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Still off — turn it on in phone Settings → Apps → '
+            'Namaz Time → Notifications.',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
@@ -191,9 +241,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             icon: const Icon(Icons.settings_outlined),
             tooltip: 'Settings',
             onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(builder: (_) => const SettingsPage()),
-              );
+              Navigator.of(
+                context,
+              ).push(MaterialPageRoute(builder: (_) => const SettingsPage()));
             },
           ),
         ],
@@ -201,6 +251,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
         children: [
+          if (!_notificationsEnabled) _notificationsBanner(context),
+          if (!_notificationsEnabled) const SizedBox(height: 8),
           if (!_canScheduleExact) _exactAlarmBanner(context),
           if (!_canScheduleExact) const SizedBox(height: 8),
           // Next prayer hero card.
@@ -262,9 +314,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           style: theme.textTheme.headlineMedium?.copyWith(
                             color: colorScheme.onPrimaryContainer,
                             fontWeight: FontWeight.w600,
-                            fontFeatures: const [
-                              FontFeature.tabularFigures(),
-                            ],
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
                       ),
@@ -272,7 +322,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       _dayProgressRow(context),
                       const SizedBox(height: 8),
                       Text(
-                        'Reminder ${_settings[next.prayer]!.offsetLabel.toLowerCase()}',
+                        _settings[next.prayer]!.reminderEnabled
+                            ? 'Reminder ${_settings[next.prayer]!.offsetLabel.toLowerCase()}'
+                            : 'Reminder off for ${next.prayer.label}',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: colorScheme.onPrimaryContainer.withValues(
                             alpha: 0.8,
@@ -293,7 +345,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             ),
           ),
           const SizedBox(height: 8),
-          ...Prayer.values.map(_prayerCard),
+          for (final prayer in Prayer.values)
+            _prayerCard(prayer, isNext: prayer == next.prayer),
           const SizedBox(height: 16),
           Card(
             child: SwitchListTile(
@@ -320,6 +373,40 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
             textAlign: TextAlign.center,
           ),
         ],
+      ),
+    );
+  }
+
+  /// Warning when the notification permission is off: reminders are
+  /// scheduled but Android silently drops them, so nothing ever rings.
+  Widget _notificationsBanner(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Card(
+      color: colorScheme.errorContainer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: Row(
+          children: [
+            Icon(
+              Icons.notifications_off_outlined,
+              size: 20,
+              color: colorScheme.onErrorContainer,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Notifications are off — reminders will not ring.',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onErrorContainer,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: _requestNotifications,
+              child: const Text('Allow'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -409,26 +496,45 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// One compact row per prayer: icon, name (+ NEXT pill), reminder menu,
-  /// time button. The old two-row card (ListTile + reminder row) cost
-  /// ~120px per prayer on small screens; this is a single ~72px row.
-  Widget _prayerCard(Prayer prayer) {
+  /// One compact row per prayer: icon, name (+ NEXT pill), reminder
+  /// menu, time button and the reminder on/off switch. The five cards
+  /// form one M3 grouped list: big outer corners, small inner corners.
+  Widget _prayerCard(Prayer prayer, {required bool isNext}) {
     final setting = _settings[prayer]!;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final isNext = nextPrayer(_settings, DateTime.now()).prayer == prayer;
+    final enabled = setting.reminderEnabled;
+    final isFirst = prayer == Prayer.values.first;
+    final isLast = prayer == Prayer.values.last;
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 8),
+      margin: const EdgeInsets.only(bottom: 4),
       color: isNext ? colorScheme.secondaryContainer : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(isFirst ? 28 : 8),
+          bottom: Radius.circular(isLast ? 28 : 8),
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         child: Row(
           children: [
-            CircleAvatar(
-              backgroundColor: colorScheme.primary,
-              foregroundColor: colorScheme.onPrimary,
-              child: Icon(prayer.icon),
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: enabled
+                    ? colorScheme.primaryContainer
+                    : colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Icon(
+                prayer.icon,
+                color: enabled
+                    ? colorScheme.onPrimaryContainer
+                    : colorScheme.onSurfaceVariant,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -442,6 +548,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         prayer.label,
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.w600,
+                          color: enabled ? null : colorScheme.onSurfaceVariant,
                         ),
                       ),
                       if (isNext) ...[
@@ -471,6 +578,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                   PopupMenuButton<int>(
                     tooltip: 'Change reminder for ${prayer.label}',
                     padding: EdgeInsets.zero,
+                    enabled: enabled,
                     onSelected: (value) => _changeOffset(prayer, value),
                     itemBuilder: (context) => [
                       for (final offset in reminderOffsets)
@@ -487,20 +595,27 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
-                          Icons.notifications_outlined,
+                          enabled
+                              ? Icons.notifications_outlined
+                              : Icons.notifications_off_outlined,
                           size: 16,
                           color: colorScheme.onSurfaceVariant,
                         ),
                         const SizedBox(width: 4),
                         Text(
-                          setting.offsetLabel,
-                          style: theme.textTheme.bodySmall,
+                          setting.reminderLabel,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: enabled
+                                ? null
+                                : colorScheme.onSurfaceVariant,
+                          ),
                         ),
-                        Icon(
-                          Icons.arrow_drop_down,
-                          size: 18,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
+                        if (enabled)
+                          Icon(
+                            Icons.arrow_drop_down,
+                            size: 18,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                       ],
                     ),
                   ),
@@ -527,6 +642,14 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            Semantics(
+              label: '${prayer.label} reminder',
+              child: Switch(
+                value: enabled,
+                onChanged: (value) => _toggleReminder(prayer, value),
               ),
             ),
           ],

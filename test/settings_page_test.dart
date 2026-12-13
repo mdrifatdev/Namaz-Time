@@ -9,9 +9,7 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
-    await tester.pumpWidget(
-      const MaterialApp(home: SettingsPage()),
-    );
+    await tester.pumpWidget(const MaterialApp(home: SettingsPage()));
     await tester.pumpAndSettle();
 
     expect(find.text('Settings'), findsOneWidget);
@@ -25,6 +23,6 @@ void main() {
     // scroll it into view before looking for the version.
     await tester.scrollUntilVisible(find.text('Version'), 300);
     await tester.pumpAndSettle();
-    expect(find.text('1.0.9'), findsOneWidget);
+    expect(find.text('1.0.10'), findsOneWidget);
   });
 }

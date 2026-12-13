@@ -41,11 +41,14 @@ void main() {
     expect(settings[Prayer.dhuhr]!.offsetMinutes, 5);
   });
 
-  test('a stored offset outside the valid choices falls back to default', () async {
-    SharedPreferences.setMockInitialValues({'prayer_offset_fajr': 7});
-    final settings = await PrayerStore.load();
-    expect(settings[Prayer.fajr]!.offsetMinutes, 5);
-  });
+  test(
+    'a stored offset outside the valid choices falls back to default',
+    () async {
+      SharedPreferences.setMockInitialValues({'prayer_offset_fajr': 7});
+      final settings = await PrayerStore.load();
+      expect(settings[Prayer.fajr]!.offsetMinutes, 5);
+    },
+  );
 
   test('theme mode defaults to system and round-trips', () async {
     SharedPreferences.setMockInitialValues({});
@@ -101,5 +104,41 @@ void main() {
     expect(await PrayerStore.loadLiveEnabled(), isTrue);
     await PrayerStore.saveLiveEnabled(false);
     expect(await PrayerStore.loadLiveEnabled(), isFalse);
+  });
+
+  test('reminders default on; a switched-off prayer round-trips', () async {
+    SharedPreferences.setMockInitialValues({});
+    final loaded = await PrayerStore.load();
+    expect(loaded.values.every((s) => s.reminderEnabled), isTrue);
+    await PrayerStore.save(
+      Prayer.fajr,
+      loaded[Prayer.fajr]!.copyWith(reminderEnabled: false),
+    );
+    final reloaded = await PrayerStore.load();
+    expect(reloaded[Prayer.fajr]!.reminderEnabled, isFalse);
+    expect(reloaded[Prayer.dhuhr]!.reminderEnabled, isTrue);
+    // Time and offset survive the toggle untouched.
+    expect(reloaded[Prayer.fajr]!.time, loaded[Prayer.fajr]!.time);
+    expect(
+      reloaded[Prayer.fajr]!.offsetMinutes,
+      loaded[Prayer.fajr]!.offsetMinutes,
+    );
+  });
+
+  test('prayersWithReminders skips switched-off prayers', () {
+    final settings = defaultSettings();
+    expect(prayersWithReminders(settings), Prayer.values);
+    settings[Prayer.asr] = settings[Prayer.asr]!.copyWith(
+      reminderEnabled: false,
+    );
+    settings[Prayer.isha] = settings[Prayer.isha]!.copyWith(
+      reminderEnabled: false,
+    );
+    expect(prayersWithReminders(settings), [
+      Prayer.fajr,
+      Prayer.dhuhr,
+      Prayer.maghrib,
+    ]);
+    expect(settings[Prayer.asr]!.reminderLabel, 'Reminder off');
   });
 }

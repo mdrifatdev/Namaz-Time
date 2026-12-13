@@ -7,8 +7,7 @@ PrayerSettings settingsWith({
   int fajrOffset = 5,
 }) {
   final settings = defaultSettings();
-  settings[Prayer.fajr] =
-      PrayerSetting(time: fajr, offsetMinutes: fajrOffset);
+  settings[Prayer.fajr] = PrayerSetting(time: fajr, offsetMinutes: fajrOffset);
   return settings;
 }
 
@@ -96,10 +95,7 @@ void main() {
 
   group('countdown formatting', () {
     test('hours and minutes', () {
-      expect(
-        formatCountdown(const Duration(hours: 2, minutes: 15)),
-        '2h 15m',
-      );
+      expect(formatCountdown(const Duration(hours: 2, minutes: 15)), '2h 15m');
     });
 
     test('whole hours without a trailing 0m', () {
@@ -120,21 +116,59 @@ void main() {
   });
 
   group('live notification text', () {
-    test('shows the next prayer and countdown to the prayer itself', () {
+    test('title shows the next prayer and countdown to the prayer itself', () {
       // 03:00 -> Fajr at 05:00, 2 hours away (not the 04:55 reminder time).
-      final text = liveNotificationText(
+      final title = liveNotificationTitle(
         defaultSettings(),
         DateTime(2026, 12, 6, 3, 0),
       );
-      expect(text, 'Next: Fajr in 2h');
+      expect(title, 'Fajr in 2h');
     });
 
     test('after Isha it counts down to tomorrow Fajr', () {
-      final text = liveNotificationText(
+      final title = liveNotificationTitle(
         defaultSettings(),
         DateTime(2026, 12, 6, 20, 0),
       );
-      expect(text, 'Next: Fajr in 9h');
+      expect(title, 'Fajr in 9h');
+    });
+
+    test('body shows the prayer time and reminder state', () {
+      final settings = defaultSettings();
+      expect(
+        liveNotificationText(settings, DateTime(2026, 12, 6, 3, 0)),
+        'Prayer at 5:00 AM • Reminder 5 min before',
+      );
+      expect(
+        liveNotificationText(
+          settings,
+          DateTime(2026, 12, 6, 3, 0),
+          timeFormat: '24',
+        ),
+        'Prayer at 05:00 • Reminder 5 min before',
+      );
+      settings[Prayer.fajr] = settings[Prayer.fajr]!.copyWith(
+        reminderEnabled: false,
+      );
+      expect(
+        liveNotificationText(settings, DateTime(2026, 12, 6, 3, 0)),
+        'Prayer at 5:00 AM • Reminder off',
+      );
+    });
+
+    test('formatTimeLabel handles midnight, noon and 24-hour', () {
+      expect(
+        formatTimeLabel(const TimeOfDay(hour: 0, minute: 5), '12'),
+        '12:05 AM',
+      );
+      expect(
+        formatTimeLabel(const TimeOfDay(hour: 12, minute: 15), '12'),
+        '12:15 PM',
+      );
+      expect(
+        formatTimeLabel(const TimeOfDay(hour: 19, minute: 30), '24'),
+        '19:30',
+      );
     });
   });
 }

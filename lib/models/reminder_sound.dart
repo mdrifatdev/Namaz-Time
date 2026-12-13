@@ -10,13 +10,7 @@ enum ReminderSound {
   short5('5', '5s', 5, 'namaz_reminders_s5_v2', 'prayer_reminder_5'),
   medium15('15', '15s', 15, 'namaz_reminders_s15_v2', 'prayer_reminder_15'),
   long26('26', '26s', 26, 'namaz_reminders_s26_v2', 'prayer_reminder_long'),
-  extraLong45(
-    '45',
-    '45s',
-    45,
-    'namaz_reminders_s45_v2',
-    'prayer_reminder_45',
-  );
+  extraLong45('45', '45s', 45, 'namaz_reminders_s45_v2', 'prayer_reminder_45');
 
   const ReminderSound(
     this.key,
