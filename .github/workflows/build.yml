@@ -51,6 +51,14 @@ jobs:
           keyAlias=${{ secrets.KEY_ALIAS }}
           storeFile=namaztime-release.keystore
           EOF
+      # The app targets Android 17 (API 37); the runner image does not
+      # ship that platform yet, so install it before building.
+      - name: Install Android 17 SDK platform
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager)"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-37" "build-tools;37.0.0"
       - name: Build APK (release)
         # --obfuscate + --split-debug-info strip symbol/debug info out of
         # libapp.so (the app's own code, ~5.4 MB of the ~17.6 MB APK).
