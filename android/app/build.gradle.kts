@@ -19,11 +19,10 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.mdrifatdev.namaztime"
-    // Android 17 (API 37). Flutter 3.35.7 defaults to 36; overridden
-    // here so the app targets Android 17. gradle.properties carries
-    // android.suppressUnsupportedCompileSdk=37 because AGP 8.9.1
-    // officially supports compileSdk up to 36.
-    compileSdk = 37
+    // API 36 (Flutter 3.35.7 default). Targeting Android 17 (API 37)
+    // needs AGP 9.1.1+; AGP 8.9.1 cannot compile against it. The app
+    // runs correctly on Android 17 phones either way.
+    compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
@@ -42,7 +41,7 @@ android {
     defaultConfig {
         applicationId = "com.mdrifatdev.namaztime"
         minSdk = flutter.minSdkVersion
-        targetSdk = 37 // Android 17 (see compileSdk note above)
+        targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
