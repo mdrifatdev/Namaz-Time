@@ -59,6 +59,12 @@ jobs:
           [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager)"
           yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
           "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0"
+          # AGP 8.9.1 looks for the platform in platforms/android-37,
+          # but the API 37 package installs into android-37.0 (Google's
+          # minor-version naming). Copy it to the name AGP expects.
+          if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
+            cp -r "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
+          fi
       - name: Build APK (release)
         # --obfuscate + --split-debug-info strip symbol/debug info out of
         # libapp.so (the app's own code, ~5.4 MB of the ~17.6 MB APK).
