@@ -3,10 +3,20 @@
 /// notification channel (a channel's sound is fixed when Android first
 /// creates the channel, so different sounds need different channels).
 enum ReminderSound {
-  short5('5', '5s', 5, 'namaz_reminders_s5', 'prayer_reminder_5'),
-  medium15('15', '15s', 15, 'namaz_reminders_s15', 'prayer_reminder_15'),
-  long26('26', '26s', 26, 'namaz_reminders_s26', 'prayer_reminder_long'),
-  extraLong45('45', '45s', 45, 'namaz_reminders_s45', 'prayer_reminder_45');
+  // Channel ids carry a _v2 suffix: v1.0.7 created the original
+  // namaz_reminders_s* channels while its sound files were missing from
+  // the APK, so those channels may be stuck on the default short ping.
+  // Fresh ids guarantee the bundled sound is what actually plays.
+  short5('5', '5s', 5, 'namaz_reminders_s5_v2', 'prayer_reminder_5'),
+  medium15('15', '15s', 15, 'namaz_reminders_s15_v2', 'prayer_reminder_15'),
+  long26('26', '26s', 26, 'namaz_reminders_s26_v2', 'prayer_reminder_long'),
+  extraLong45(
+    '45',
+    '45s',
+    45,
+    'namaz_reminders_s45_v2',
+    'prayer_reminder_45',
+  );
 
   const ReminderSound(
     this.key,

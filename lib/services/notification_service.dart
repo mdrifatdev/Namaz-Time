@@ -23,6 +23,12 @@ class NotificationService {
   // old single-sound channels are deleted in init() so they do not
   // linger in system settings.
   static const List<String> _oldChannelIds = [
+    // First per-length channels, possibly created by v1.0.7 while its
+    // sound files were missing from the APK (see ReminderSound).
+    'namaz_reminders_s5',
+    'namaz_reminders_s15',
+    'namaz_reminders_s26',
+    'namaz_reminders_s45',
     'namaz_reminders_v3',
     'namaz_reminders_v2',
     'namaz_reminders',

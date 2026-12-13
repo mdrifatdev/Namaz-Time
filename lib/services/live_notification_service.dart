@@ -36,7 +36,11 @@ class LiveNotificationService {
         eventAction: ForegroundTaskEventAction.repeat(60000),
         autoRunOnBoot: true,
         autoRunOnMyPackageReplaced: true,
-        allowWakeLock: true,
+        // No wake lock: holding one kept the CPU awake 24/7 and drained
+        // the battery. The foreground service alone keeps the process
+        // alive; while the phone sleeps the minute tick simply waits
+        // and the countdown text refreshes as soon as the phone wakes.
+        allowWakeLock: false,
       ),
     );
     _initialized = true;
