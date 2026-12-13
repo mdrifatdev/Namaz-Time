@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The reminder sounds are referenced by name from Dart code
+     (RawResourceAndroidNotificationSound), never from Android code or
+     resources, so the resource shrinker would strip them from the
+     release APK. Keep them explicitly. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/prayer_reminder_5,@raw/prayer_reminder_15,@raw/prayer_reminder_long,@raw/prayer_reminder_45" />
