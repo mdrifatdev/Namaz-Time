@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/prayer.dart';
+import '../models/reminder_sound.dart';
 
 /// Persists the prayer times, reminder offsets and the live-notification
 /// switch in SharedPreferences (local only, no account).
@@ -68,6 +69,19 @@ class PrayerStore {
   static Future<void> saveNotificationsAsked() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(notificationsAskedKey, true);
+  }
+
+  static const String soundLengthKey = 'reminder_sound_length';
+
+  /// Which reminder sound length the user picked (default: 26s long).
+  static Future<ReminderSound> loadSoundLength() async {
+    final prefs = await SharedPreferences.getInstance();
+    return ReminderSound.fromKey(prefs.getString(soundLengthKey));
+  }
+
+  static Future<void> saveSoundLength(ReminderSound sound) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(soundLengthKey, sound.key);
   }
 
   static const String themeModeKey = 'theme_mode';

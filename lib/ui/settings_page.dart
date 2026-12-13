@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/prayer.dart';
+import '../models/reminder_sound.dart';
 import '../services/app_settings.dart';
 import '../services/notification_service.dart';
 import '../services/prayer_store.dart';
@@ -8,9 +9,8 @@ import '../services/prayer_store.dart';
 /// Settings: theme, 12/24-hour time format, and about info.
 ///
 /// Language is intentionally not here: the app is English only, per the
-/// original spec. Notification sound and location are not settings either —
-/// reminders use the default notification sound and times are set manually,
-/// so there is no location to configure.
+/// original spec. Location is not a setting either — times are set
+/// manually, so there is nothing to configure.
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key});
 
@@ -21,6 +21,7 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   ThemeMode _themeMode = ThemeMode.system;
   String _timeFormat = 'system';
+  ReminderSound _soundLength = ReminderSound.defaultSound;
 
   @override
   void initState() {
@@ -31,10 +32,12 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _load() async {
     final theme = await PrayerStore.loadThemeMode();
     final format = await PrayerStore.loadTimeFormat();
+    final sound = await PrayerStore.loadSoundLength();
     if (!mounted) return;
     setState(() {
       _themeMode = theme;
       _timeFormat = format;
+      _soundLength = sound;
     });
   }
 
@@ -48,6 +51,14 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _timeFormat = value);
     await PrayerStore.saveTimeFormat(value);
     AppSettings.notifyChanged();
+  }
+
+  /// Saves the new sound length and re-schedules the reminders so the
+  /// next one already plays the chosen length.
+  Future<void> _setSoundLength(ReminderSound sound) async {
+    setState(() => _soundLength = sound);
+    await PrayerStore.saveSoundLength(sound);
+    await NotificationService.scheduleAll(await PrayerStore.load());
   }
 
   @override
@@ -128,10 +139,23 @@ class _SettingsPageState extends State<SettingsPage> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Prayer reminders play a long sound (26 seconds) and '
-                    'vibrate. The ongoing '
+                    'Prayer reminders play a sound and vibrate. The ongoing '
                     'live notification stays silent on purpose — it updates '
                     'every minute.',
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('Reminder sound length'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final sound in ReminderSound.values)
+                        ChoiceChip(
+                          label: Text(sound.label),
+                          selected: _soundLength == sound,
+                          onSelected: (_) => _setSoundLength(sound),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   FilledButton.tonal(

@@ -6,6 +6,8 @@ import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
 import '../models/prayer.dart';
+import '../models/reminder_sound.dart';
+import 'prayer_store.dart';
 
 /// Daily reminder notifications: one per prayer, firing every day at
 /// (prayer time minus the prayer’s reminder offset).
@@ -13,14 +15,15 @@ class NotificationService {
   static final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
 
-  // v3: reminders now play a long custom sound
-  // (res/raw/prayer_reminder_long.mp3, 26 seconds) instead of the short
-  // system ping. A channel's sound is fixed when Android first creates
-  // the channel and code can never change it afterwards, so every sound
-  // change needs a fresh channel id. The old channels are deleted in
-  // init() so they do not linger in system settings.
-  static const String _channelId = 'namaz_reminders_v3';
+  // One channel per reminder sound length (see ReminderSound): a
+  // channel's sound is fixed when Android first creates the channel and
+  // code can never change it afterwards, so each sound needs its own
+  // channel. All four are created in init(); reminders are scheduled on
+  // the channel matching the length the user picked in Settings. The
+  // old single-sound channels are deleted in init() so they do not
+  // linger in system settings.
   static const List<String> _oldChannelIds = [
+    'namaz_reminders_v3',
     'namaz_reminders_v2',
     'namaz_reminders',
   ];
@@ -66,17 +69,19 @@ class NotificationService {
     );
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
-    await android?.createNotificationChannel(
-      const AndroidNotificationChannel(
-        _channelId,
-        'Prayer reminders',
-        description: 'Daily reminder before each prayer time',
-        importance: Importance.high,
-        playSound: true,
-        sound: RawResourceAndroidNotificationSound('prayer_reminder_long'),
-        enableVibration: true,
-      ),
-    );
+    for (final sound in ReminderSound.values) {
+      await android?.createNotificationChannel(
+        AndroidNotificationChannel(
+          sound.channelId,
+          'Prayer reminders (${sound.label})',
+          description: 'Daily reminder before each prayer time',
+          importance: Importance.high,
+          playSound: true,
+          sound: RawResourceAndroidNotificationSound(sound.resourceName),
+          enableVibration: true,
+        ),
+      );
+    }
     // Drop the old channels so they do not linger in system settings.
     for (final oldId in _oldChannelIds) {
       try {
@@ -145,6 +150,7 @@ class NotificationService {
     }
     try {
       final mode = scheduleModeFor(await canScheduleExact());
+      final sound = await PrayerStore.loadSoundLength();
       final now = tz.TZDateTime.now(tz.local);
       for (final prayer in Prayer.values) {
         final setting = settings[prayer]!;
@@ -157,14 +163,14 @@ class NotificationService {
             scheduledDate: first,
             notificationDetails: NotificationDetails(
               android: AndroidNotificationDetails(
-                _channelId,
-                'Prayer reminders',
+                sound.channelId,
+                'Prayer reminders (${sound.label})',
                 channelDescription: 'Daily reminder before each prayer time',
                 importance: Importance.high,
                 priority: Priority.high,
                 playSound: true,
                 sound: RawResourceAndroidNotificationSound(
-                  'prayer_reminder_long',
+                  sound.resourceName,
                 ),
                 enableVibration: true,
               ),
@@ -208,21 +214,20 @@ class NotificationService {
   static Future<void> testSound() async {
     try {
       await init();
+      final sound = await PrayerStore.loadSoundLength();
       await _plugin.show(
         id: 999,
         title: 'Namaz Time',
         body: 'Test — this is how your prayer reminder will sound.',
-        notificationDetails: const NotificationDetails(
+        notificationDetails: NotificationDetails(
           android: AndroidNotificationDetails(
-            _channelId,
-            'Prayer reminders',
+            sound.channelId,
+            'Prayer reminders (${sound.label})',
             channelDescription: 'Daily reminder before each prayer time',
             importance: Importance.high,
             priority: Priority.high,
             playSound: true,
-            sound: RawResourceAndroidNotificationSound(
-              'prayer_reminder_long',
-            ),
+            sound: RawResourceAndroidNotificationSound(sound.resourceName),
             enableVibration: true,
           ),
         ),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:namaztime/models/prayer.dart';
+import 'package:namaztime/models/reminder_sound.dart';
 import 'package:namaztime/services/prayer_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -72,6 +73,27 @@ void main() {
   test('unknown stored time format falls back to system', () async {
     SharedPreferences.setMockInitialValues({'time_format': '13'});
     expect(await PrayerStore.loadTimeFormat(), 'system');
+  });
+
+  test('reminder sound length defaults to 26s and round-trips', () async {
+    SharedPreferences.setMockInitialValues({});
+    expect(await PrayerStore.loadSoundLength(), ReminderSound.long26);
+    await PrayerStore.saveSoundLength(ReminderSound.extraLong45);
+    expect(await PrayerStore.loadSoundLength(), ReminderSound.extraLong45);
+    await PrayerStore.saveSoundLength(ReminderSound.short5);
+    expect(await PrayerStore.loadSoundLength(), ReminderSound.short5);
+  });
+
+  test('unknown stored sound length falls back to 26s', () async {
+    SharedPreferences.setMockInitialValues({'reminder_sound_length': '99'});
+    expect(await PrayerStore.loadSoundLength(), ReminderSound.long26);
+  });
+
+  test('every reminder sound has its own channel and sound file', () {
+    final channels = ReminderSound.values.map((s) => s.channelId).toSet();
+    final files = ReminderSound.values.map((s) => s.resourceName).toSet();
+    expect(channels.length, ReminderSound.values.length);
+    expect(files.length, ReminderSound.values.length);
   });
 
   test('live notification defaults to on and persists off', () async {
