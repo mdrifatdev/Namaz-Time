@@ -51,36 +51,6 @@ jobs:
           keyAlias=${{ secrets.KEY_ALIAS }}
           storeFile=namaztime-release.keystore
           EOF
-      # The app targets Android 17 (API 37); the runner image does not
-      # ship that platform yet, so install it before building.
-      - name: Install Android 17 SDK platform
-        run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          [ -x "$SDKMANAGER" ] || SDKMANAGER="$(command -v sdkmanager)"
-          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
-          "$SDKMANAGER" "platforms;android-37.0" "build-tools;37.0.0"
-          # AGP 8.9.1 looks for the platform in platforms/android-37,
-          # but the API 37 package installs into android-37.0 (Google's
-          # minor-version naming). Copy it to the name AGP expects.
-          if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
-            cp -r "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
-            # The copy still calls itself platforms;android-37.0 in its
-            # package.xml, and AGP discards it as an inconsistent
-            # location. Rename the declared package id to match.
-            sed -i 's|path="platforms;android-37.0"|path="platforms;android-37"|' "$ANDROID_HOME/platforms/android-37/package.xml" || true
-          fi
-          # AGP 8.9.1's desugar transform reads annotations from
-          # tools/support/annotations.jar (old SDK layout), which newer
-          # SDKs no longer ship. Provide it (and the platform copy)
-          # from the android-36 platform already on the runner.
-          mkdir -p "$ANDROID_HOME/tools/support"
-          if [ ! -e "$ANDROID_HOME/tools/support/annotations.jar" ] && [ -e "$ANDROID_HOME/platforms/android-36/data/annotations.zip" ]; then
-            cp "$ANDROID_HOME/platforms/android-36/data/annotations.zip" "$ANDROID_HOME/tools/support/annotations.jar"
-          fi
-          if [ ! -e "$ANDROID_HOME/platforms/android-37/data/annotations.zip" ] && [ -e "$ANDROID_HOME/platforms/android-36/data/annotations.zip" ]; then
-            mkdir -p "$ANDROID_HOME/platforms/android-37/data"
-            cp "$ANDROID_HOME/platforms/android-36/data/annotations.zip" "$ANDROID_HOME/platforms/android-37/data/annotations.zip"
-          fi
       - name: Build APK (release)
         # --obfuscate + --split-debug-info strip symbol/debug info out of
         # libapp.so (the app's own code, ~5.4 MB of the ~17.6 MB APK).
