@@ -104,6 +104,10 @@ jobs:
           # minor-version naming). Copy it to the name AGP expects.
           if [ -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -e "$ANDROID_HOME/platforms/android-37" ]; then
             cp -r "$ANDROID_HOME/platforms/android-37.0" "$ANDROID_HOME/platforms/android-37"
+            # The copy still calls itself platforms;android-37.0 in its
+            # package.xml, and AGP discards it as an inconsistent
+            # location. Rename the declared package id to match.
+            sed -i 's|path="platforms;android-37.0"|path="platforms;android-37"|' "$ANDROID_HOME/platforms/android-37/package.xml" || true
           fi
       - name: Build APK (release)
         if: steps.check.outputs.exists != 'true'
