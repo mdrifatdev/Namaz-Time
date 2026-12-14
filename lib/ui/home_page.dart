@@ -53,6 +53,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _startTicker();
       if (mounted) setState(() {});
+      // The user may have just granted a permission in system settings;
+      // refresh the warning banners instead of showing stale ones.
+      _refreshPermissions();
     } else {
       _ticker?.cancel();
       _ticker = null;
@@ -84,6 +87,19 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     } catch (_) {
       // Defaults stay on screen; a storage failure must not blank the UI.
     }
+  }
+
+  Future<void> _refreshPermissions() async {
+    try {
+      final canExact = await NotificationService.canScheduleExact();
+      final notificationsEnabled =
+          await NotificationService.areNotificationsEnabled();
+      if (!mounted) return;
+      setState(() {
+        _canScheduleExact = canExact;
+        _notificationsEnabled = notificationsEnabled;
+      });
+    } catch (_) {}
   }
 
   Future<void> _maybeRequestNotificationPermission() async {
@@ -232,7 +248,9 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           children: [
             Icon(Icons.mosque_outlined),
             SizedBox(width: 10),
-            Text('Namaz Time'),
+            Flexible(
+              child: Text('Namaz Time', overflow: TextOverflow.ellipsis),
+            ),
           ],
         ),
         centerTitle: true,
@@ -496,9 +514,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// One compact row per prayer: icon, name (+ NEXT pill), reminder
-  /// menu, time button and the reminder on/off switch. The five cards
-  /// form one M3 grouped list: big outer corners, small inner corners.
+  /// One card per prayer, two rows: icon + name (+ NEXT pill) + reminder
+  /// switch, then reminder menu + time button. A single row overflowed
+  /// on 360dp-wide phones once the switch was added. The five cards form
+  /// one M3 grouped list: big outer corners, small inner corners.
   Widget _prayerCard(Prayer prayer, {required bool isNext}) {
     final setting = _settings[prayer]!;
     final theme = Theme.of(context);
@@ -517,65 +536,75 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Row(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+        child: Column(
           children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: enabled
-                    ? colorScheme.primaryContainer
-                    : colorScheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Icon(
-                prayer.icon,
-                color: enabled
-                    ? colorScheme.onPrimaryContainer
-                    : colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        prayer.label,
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: enabled ? null : colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                      if (isNext) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 2,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colorScheme.tertiaryContainer,
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Text(
-                            'NEXT',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colorScheme.onTertiaryContainer,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
+            Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: enabled
+                        ? colorScheme.primaryContainer
+                        : colorScheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(14),
                   ),
-                  const SizedBox(height: 4),
-                  PopupMenuButton<int>(
+                  child: Icon(
+                    prayer.icon,
+                    color: enabled
+                        ? colorScheme.onPrimaryContainer
+                        : colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Flexible(
+                  child: Text(
+                    prayer.label,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: enabled ? null : colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                if (isNext) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colorScheme.tertiaryContainer,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      'NEXT',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onTertiaryContainer,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1,
+                      ),
+                    ),
+                  ),
+                ],
+                const Spacer(),
+                Semantics(
+                  label: '${prayer.label} reminder',
+                  child: Switch(
+                    value: enabled,
+                    onChanged: (value) => _toggleReminder(prayer, value),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                const SizedBox(width: 52),
+                Flexible(
+                  child: PopupMenuButton<int>(
                     tooltip: 'Change reminder for ${prayer.label}',
                     padding: EdgeInsets.zero,
                     enabled: enabled,
@@ -602,12 +631,15 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           color: colorScheme.onSurfaceVariant,
                         ),
                         const SizedBox(width: 4),
-                        Text(
-                          setting.reminderLabel,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: enabled
-                                ? null
-                                : colorScheme.onSurfaceVariant,
+                        Flexible(
+                          child: Text(
+                            setting.reminderLabel,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: enabled
+                                  ? null
+                                  : colorScheme.onSurfaceVariant,
+                            ),
                           ),
                         ),
                         if (enabled)
@@ -619,38 +651,30 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Semantics(
-              label:
-                  'Change ${prayer.label} time, currently ${setting.time.format(context)}',
-              button: true,
-              child: FilledButton.tonal(
-                onPressed: () => _pickTime(prayer),
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
+                ),
+                const SizedBox(width: 8),
+                Semantics(
+                  label:
+                      'Change ${prayer.label} time, currently ${setting.time.format(context)}',
+                  button: true,
+                  child: FilledButton.tonal(
+                    onPressed: () => _pickTime(prayer),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                    ),
+                    child: Text(
+                      setting.time.format(context),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
                   ),
                 ),
-                child: Text(
-                  setting.time.format(context),
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-            Semantics(
-              label: '${prayer.label} reminder',
-              child: Switch(
-                value: enabled,
-                onChanged: (value) => _toggleReminder(prayer, value),
-              ),
+              ],
             ),
           ],
         ),

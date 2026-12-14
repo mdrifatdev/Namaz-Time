@@ -1,3 +1,5 @@
+import 'dart:ui' show PlatformDispatcher;
+
 import 'package:flutter/material.dart';
 
 /// The five daily prayers, in order.
@@ -187,10 +189,14 @@ String liveNotificationText(
 
 /// Formats a prayer time without a BuildContext (the live notification
 /// runs in a background isolate). [timeFormat] is the Settings choice:
-/// '12', '24', or 'system' (treated as 12-hour here).
+/// '12', '24', or 'system' (the phone's own 12/24-hour setting).
 String formatTimeLabel(TimeOfDay time, String timeFormat) {
   final minute = time.minute.toString().padLeft(2, '0');
-  if (timeFormat == '24') {
+  final use24 =
+      timeFormat == '24' ||
+      (timeFormat == 'system' &&
+          PlatformDispatcher.instance.alwaysUse24HourFormat);
+  if (use24) {
     return '${time.hour.toString().padLeft(2, '0')}:$minute';
   }
   final hour12 = time.hour % 12 == 0 ? 12 : time.hour % 12;
