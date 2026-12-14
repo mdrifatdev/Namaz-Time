@@ -52,6 +52,24 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+        <!-- flutter_local_notifications scheduled-reminder receivers.
+             The plugin does NOT declare these itself; without them every
+             scheduled reminder alarm fires into the void and nothing
+             ever rings (only immediate test notifications worked).
+             This was missing from v1.0.0 to v1.0.11 — do not remove. -->
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
         <!-- Live-notification foreground service (flutter_foreground_task).
              The plugin does NOT declare this itself — its README requires
              the app to declare it. Without this tag the service can never

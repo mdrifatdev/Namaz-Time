@@ -185,12 +185,11 @@ class NotificationService {
     try {
       final mode = scheduleModeFor(await canScheduleExact());
       final sound = await PrayerStore.loadSoundLength();
-      final now = tz.TZDateTime.now(tz.local);
       // Only prayers whose reminder is switched on get an alarm; a
       // switched-off prayer must stay silent.
       for (final prayer in prayersWithReminders(settings)) {
         final setting = settings[prayer]!;
-        final first = _nextNotificationTime(setting, now);
+        final first = _nextNotificationTime(setting);
         try {
           await _plugin.zonedSchedule(
             id: prayer.notificationId,
@@ -216,22 +215,23 @@ class NotificationService {
   /// Next occurrence of (prayer time minus offset): today if it is still
   /// ahead, otherwise tomorrow. With [DateTimeComponents.time] the
   /// notification then repeats daily at that wall-clock time.
-  static tz.TZDateTime _nextNotificationTime(
-    PrayerSetting setting,
-    tz.TZDateTime now,
-  ) {
-    var scheduled = tz.TZDateTime(
-      tz.local,
-      now.year,
-      now.month,
-      now.day,
+  static tz.TZDateTime _nextNotificationTime(PrayerSetting setting) {
+    // Build the instant from the phone's local wall clock, then convert.
+    // Interpreting the wall clock in tz.local instead would shift every
+    // reminder by hours if the device timezone ever failed to load and
+    // tz.local fell back to UTC.
+    final localNow = DateTime.now();
+    var scheduledLocal = DateTime(
+      localNow.year,
+      localNow.month,
+      localNow.day,
       setting.time.hour,
       setting.time.minute,
     ).subtract(Duration(minutes: setting.offsetMinutes));
-    if (!scheduled.isAfter(now)) {
-      scheduled = scheduled.add(const Duration(days: 1));
+    if (!scheduledLocal.isAfter(localNow)) {
+      scheduledLocal = scheduledLocal.add(const Duration(days: 1));
     }
-    return scheduled;
+    return tz.TZDateTime.from(scheduledLocal, tz.local);
   }
 
   /// Fires one immediate test notification with the exact same sound and
