@@ -219,10 +219,14 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(
               children: [
                 const ListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
                   title: Text('Version'),
                   trailing: Text(appVersion),
                 ),
                 ListTile(
+                  dense: true,
+                  visualDensity: VisualDensity.compact,
                   title: const Text('Timezone'),
                   trailing: Text(utcOffsetLabel()),
                 ),

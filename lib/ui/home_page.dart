@@ -314,86 +314,72 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
           if (!_notificationsEnabled) const SizedBox(height: 8),
           if (!_canScheduleExact) _exactAlarmBanner(context),
           if (!_canScheduleExact) const SizedBox(height: 8),
-          // Next prayer hero card.
+          // Next prayer hero card: the countdown is the biggest thing
+          // on screen, gold-accented; prayer name and time sit under it.
           Card(
             color: colorScheme.primaryContainer,
-            clipBehavior: Clip.antiAlias,
-            child: Stack(
-              children: [
-                Positioned(
-                  right: -16,
-                  top: -16,
-                  child: Icon(
-                    Icons.mosque_outlined,
-                    size: 128,
-                    color: colorScheme.onPrimaryContainer.withValues(
-                      alpha: 0.08,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 24,
+                vertical: 24,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'NEXT PRAYER',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: colorScheme.onPrimaryContainer.withValues(
+                        alpha: 0.8,
+                      ),
+                      letterSpacing: 2,
                     ),
                   ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 24,
+                  const SizedBox(height: 8),
+                  // Tabular figures so the countdown never jitters as
+                  // the digits change every second.
+                  Semantics(
+                    label:
+                        'Next prayer ${next.prayer.label} in ${formatCountdown(countdown)}',
+                    excludeSemantics: true,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'in ${formatCountdown(countdown)}',
+                      style: theme.textTheme.displayLarge?.copyWith(
+                        color: colorScheme.tertiary,
+                        fontWeight: FontWeight.w800,
+                          fontFeatures: const [
+                            FontFeature.tabularFigures(),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        'NEXT PRAYER',
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: colorScheme.onPrimaryContainer,
-                          letterSpacing: 2,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        next.prayer.label,
-                        style: theme.textTheme.displayMedium?.copyWith(
-                          color: colorScheme.onPrimaryContainer,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'at ${_settings[next.prayer]!.time.format(context)}',
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          color: colorScheme.onPrimaryContainer,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      // Tabular figures so the countdown never jitters
-                      // as the digits change every second.
-                      Semantics(
-                        label:
-                            'Next prayer ${next.prayer.label} in ${formatCountdown(countdown)}',
-                        excludeSemantics: true,
-                        child: Text(
-                          'in ${formatCountdown(countdown)}',
-                          style: theme.textTheme.headlineMedium?.copyWith(
-                            color: colorScheme.onPrimaryContainer,
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      _dayProgressRow(context),
-                      const SizedBox(height: 8),
-                      Text(
-                        _settings[next.prayer]!.reminderEnabled
-                            ? 'Reminder ${_settings[next.prayer]!.offsetLabel.toLowerCase()}'
-                            : 'Reminder off for ${next.prayer.label}',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: colorScheme.onPrimaryContainer.withValues(
-                            alpha: 0.8,
-                          ),
-                        ),
-                      ),
-                    ],
+                  const SizedBox(height: 4),
+                  Text(
+                    '${next.prayer.label} · ${_settings[next.prayer]!.time.format(context)}',
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: colorScheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 20),
+                  _dayProgressRow(context),
+                  const SizedBox(height: 8),
+                  Text(
+                    _settings[next.prayer]!.reminderEnabled
+                        ? 'Reminder ${_settings[next.prayer]!.offsetLabel.toLowerCase()}'
+                        : 'Reminder off for ${next.prayer.label}',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: colorScheme.onPrimaryContainer.withValues(
+                        alpha: 0.8,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           const SizedBox(height: 16),
@@ -537,12 +523,12 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                 borderRadius: BorderRadius.circular(999),
                 child: LinearProgressIndicator(
                   value: progress,
-                  minHeight: 6,
+                  minHeight: 10,
                   backgroundColor: colorScheme.onPrimaryContainer.withValues(
                     alpha: 0.2,
                   ),
                   valueColor: AlwaysStoppedAnimation<Color>(
-                    colorScheme.onPrimaryContainer,
+                    colorScheme.tertiary,
                   ),
                 ),
               ),
@@ -555,10 +541,10 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     );
   }
 
-  /// One card per prayer, two rows: icon + name (+ NEXT pill) + reminder
-  /// switch, then reminder menu + time button. A single row overflowed
-  /// on 360dp-wide phones once the switch was added. The five cards form
-  /// one M3 grouped list: big outer corners, small inner corners.
+  /// One slim row per prayer (~72dp): icon, name + reminder, time,
+  /// switch. The five rows form one grouped list: 2dp gaps, 24dp outer
+  /// corners, 6dp inner corners. Only the next prayer is highlighted,
+  /// with the gold accent.
   Widget _prayerCard(Prayer prayer, {required bool isNext}) {
     final setting = _settings[prayer]!;
     final theme = Theme.of(context);
@@ -568,86 +554,83 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     final isLast = prayer == Prayer.values.last;
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 4),
-      color: isNext ? colorScheme.secondaryContainer : null,
+      margin: const EdgeInsets.only(bottom: 2),
+      color: isNext ? colorScheme.tertiaryContainer : null,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(
-          top: Radius.circular(isFirst ? 28 : 8),
-          bottom: Radius.circular(isLast ? 28 : 8),
+          top: Radius.circular(isFirst ? 24 : 6),
+          bottom: Radius.circular(isLast ? 24 : 6),
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
-        child: Column(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        child: Row(
           children: [
-            Row(
-              children: [
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: enabled
-                        ? colorScheme.primaryContainer
-                        : colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(
-                    prayer.icon,
-                    color: enabled
-                        ? colorScheme.onPrimaryContainer
-                        : colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Text(
-                    prayer.label,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: enabled ? null : colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-                if (isNext) ...[
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colorScheme.tertiaryContainer,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      'NEXT',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: colorScheme.onTertiaryContainer,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: 1,
-                      ),
-                    ),
-                  ),
-                ],
-                const Spacer(),
-                Semantics(
-                  label: '${prayer.label} reminder',
-                  child: Switch(
-                    value: enabled,
-                    onChanged: (value) => _toggleReminder(prayer, value),
-                  ),
-                ),
-              ],
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: enabled
+                    ? colorScheme.primaryContainer
+                    : colorScheme.surfaceContainerHighest,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Icon(
+                prayer.icon,
+                color: enabled
+                    ? colorScheme.onPrimaryContainer
+                    : colorScheme.onSurfaceVariant,
+              ),
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const SizedBox(width: 52),
-                Flexible(
-                  child: PopupMenuButton<int>(
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(
+                          prayer.label,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                            color: enabled
+                                ? null
+                                : colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                      if (isNext &&
+                          MediaQuery.sizeOf(context).width >= 340) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.tertiary,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            'NEXT',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: colorScheme.onTertiary,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 2),
+                  PopupMenuButton<int>(
                     tooltip: 'Change reminder for ${prayer.label}',
                     padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 190),
                     enabled: enabled,
                     onSelected: (value) => value < 0
                         ? _customOffset(prayer)
@@ -684,17 +667,16 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       ),
                     ],
                     child: Row(
-                      mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
                           enabled
                               ? Icons.notifications_outlined
                               : Icons.notifications_off_outlined,
-                          size: 16,
+                          size: 15,
                           color: colorScheme.onSurfaceVariant,
                         ),
                         const SizedBox(width: 4),
-                        Flexible(
+                        Expanded(
                           child: Text(
                             setting.reminderLabel,
                             overflow: TextOverflow.ellipsis,
@@ -705,7 +687,8 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                             ),
                           ),
                         ),
-                        if (enabled)
+                        if (enabled &&
+                            MediaQuery.sizeOf(context).width >= 340)
                           Icon(
                             Icons.arrow_drop_down,
                             size: 18,
@@ -714,30 +697,47 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                       ],
                     ),
                   ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            Semantics(
+              label:
+                  'Change ${prayer.label} time, currently ${setting.time.format(context)}',
+              button: true,
+              child: FilledButton.tonal(
+                onPressed: () => _pickTime(prayer),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
-                const SizedBox(width: 8),
-                Semantics(
-                  label:
-                      'Change ${prayer.label} time, currently ${setting.time.format(context)}',
-                  button: true,
-                  child: FilledButton.tonal(
-                    onPressed: () => _pickTime(prayer),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 10,
-                      ),
-                    ),
-                    child: Text(
-                      setting.time.format(context),
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
+                child: Text(
+                  setting.time.format(context),
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-              ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            Semantics(
+              label: '${prayer.label} reminder',
+              child: SizedBox(
+                width: 44,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Switch(
+                    value: enabled,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    onChanged: (value) => _toggleReminder(prayer, value),
+                  ),
+                ),
+              ),
             ),
           ],
         ),

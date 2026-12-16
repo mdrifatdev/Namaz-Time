@@ -64,6 +64,15 @@ android {
         }
     }
 
+    // Size: compress native libraries inside the APK (extracted on
+    // install). libflutter.so alone is 11 MB uncompressed; compressed
+    // it is roughly a third of that.
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = if (keystorePropertiesFile.exists()) {
@@ -71,6 +80,13 @@ android {
             } else {
                 signingConfigs.getByName("debug")
             }
+            // Shrink Java/Kotlin code and resources with R8.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
         }
     }
 }

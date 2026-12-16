@@ -85,7 +85,7 @@ class NamazTimeApp extends StatefulWidget {
 }
 
 class _NamazTimeAppState extends State<NamazTimeApp> {
-  static const _seed = Color(0xFF0F766E); // Deep teal.
+  static const _seed = Color(0xFF1F6B52); // Deep green.
 
   ThemeMode _themeMode = ThemeMode.system;
   String _timeFormat = 'system';
@@ -125,10 +125,32 @@ class _NamazTimeAppState extends State<NamazTimeApp> {
   /// corner radii, tonal surfaces, stadium buttons and switches with
   /// state icons. One builder for light and dark so they cannot drift.
   ThemeData _theme(Brightness brightness) {
-    final scheme = ColorScheme.fromSeed(
+    final seeded = ColorScheme.fromSeed(
       seedColor: _seed,
       brightness: brightness,
       dynamicSchemeVariant: DynamicSchemeVariant.expressive,
+    );
+    // One fixed green + gold palette (matches the launcher icon): gold
+    // is the tertiary accent and is reserved for the next prayer and
+    // the countdown, so nothing else competes with it.
+    final dark = brightness == Brightness.dark;
+    final scheme = seeded.copyWith(
+      surface: dark ? const Color(0xFF0E1512) : const Color(0xFFF5FBF6),
+      surfaceContainerLowest:
+          dark ? const Color(0xFF0E1512) : const Color(0xFFF5FBF6),
+      surfaceContainerLow:
+          dark ? const Color(0xFF18211D) : const Color(0xFFE9F2EC),
+      onSurface: dark ? const Color(0xFFE1E9E3) : const Color(0xFF171D1A),
+      primary: dark ? const Color(0xFF8FD5B5) : const Color(0xFF1F6B52),
+      primaryContainer:
+          dark ? const Color(0xFF1F5140) : const Color(0xFFB4EFD3),
+      onPrimaryContainer:
+          dark ? const Color(0xFFD8F3E3) : const Color(0xFF0B3524),
+      tertiary: dark ? const Color(0xFFEBC77A) : const Color(0xFF7A5A0C),
+      tertiaryContainer:
+          dark ? const Color(0xFF4A3A10) : const Color(0xFFF3DFAC),
+      onTertiaryContainer:
+          dark ? const Color(0xFFF6E3B4) : const Color(0xFF4A3603),
     );
     return ThemeData(
       useMaterial3: true,
@@ -170,6 +192,8 @@ class _NamazTimeAppState extends State<NamazTimeApp> {
         side: BorderSide.none,
         backgroundColor: scheme.surfaceContainerHighest,
         selectedColor: scheme.secondaryContainer,
+        labelStyle: TextStyle(color: scheme.onSurfaceVariant),
+        secondaryLabelStyle: TextStyle(color: scheme.onSecondaryContainer),
         showCheckmark: true,
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
