@@ -1,113 +1,20 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Reminder notifications (Android 13+) and exact alarms (Android 12+). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <!-- Prayer reminders are alarm-clock style alerts: USE_EXACT_ALARM is
-         granted automatically, so reminders fire exactly on time without
-         the user having to allow exact alarms in system settings (with
-         only SCHEDULE_EXACT_ALARM, Android 14+ denies it by default and
-         reminders arrive late or not at all). -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
-    <!-- Re-schedule the daily reminders after a reboot. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <!-- Ongoing live-notification foreground service. -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <application
-        android:label="Namaz Time"
-        android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher"
-        android:roundIcon="@mipmap/ic_launcher"
-        android:extractNativeLibs="true">
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:launchMode="singleTop"
-            android:taskAffinity=""
-            android:theme="@style/LaunchTheme"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
-            android:hardwareAccelerated="true"
-            android:windowSoftInputMode="adjustResize">
-            <!-- Specifies an Android theme to apply to this Activity as soon as
-                 the Android process has started. This theme is visible to the user
-                 while the Flutter UI initializes. After that, this theme continues
-                 to determine the Window background behind the Flutter UI. -->
-            <meta-data
-              android:name="io.flutter.embedding.android.NormalTheme"
-              android:resource="@style/NormalTheme"
-              />
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+    <application android:theme="@style/Theme.NamazTime" android:label="Namaz Time" android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:supportsRtl="true">
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
         </activity>
-        <!-- Re-schedule daily reminders (and restart the live notification)
-             after the phone boots. Runs the headless `bootReschedule` Dart
-             entrypoint in lib/main.dart. -->
-        <receiver
-            android:name=".BootReceiver"
-            android:exported="false"
-            android:enabled="true">
+        <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <receiver android:name=".SystemChangeReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
-        <!-- flutter_local_notifications scheduled-reminder receivers.
-             The plugin does NOT declare these itself; without them every
-             scheduled reminder alarm fires into the void and nothing
-             ever rings (only immediate test notifications worked).
-             This was missing from v1.0.0 to v1.0.11 — do not remove. -->
-        <receiver
-            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
-            android:exported="false" />
-        <receiver
-            android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
-                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
-            </intent-filter>
-        </receiver>
-        <!-- Live-notification foreground service (flutter_foreground_task).
-             The plugin does NOT declare this itself — its README requires
-             the app to declare it. Without this tag the service can never
-             start, so no live notification ever appears (the start error
-             was silently swallowed). Do not remove or rename. -->
-        <!-- specialUse, not dataSync: Android 15+ stops dataSync
-             foreground services after 6 hours, which would kill the
-             live notification. specialUse has no time limit. -->
-        <service
-            android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
-            android:foregroundServiceType="specialUse"
-            android:exported="false">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Ongoing prayer-time countdown notification" />
-        </service>
-        <!-- Crescent icon for the live notification (flutter_foreground_task
-             reads the drawable through this meta-data). -->
-        <meta-data
-            android:name="com.mdrifatdev.namaztime.service.NOTIFICATION_ICON"
-            android:resource="@drawable/ic_notification" />
-        <!-- Don't delete the meta-data below.
-             This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
-        <meta-data
-            android:name="flutterEmbedding"
-            android:value="2" />
     </application>
-    <!-- Required to query activities that can process text, see:
-         https://developer.android.com/training/package-visibility and
-         https://developer.android.com/reference/android/content/Intent#ACTION_PROCESS_TEXT.
-
-         In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
-    <queries>
-        <intent>
-            <action android:name="android.intent.action.PROCESS_TEXT" />
-            <data android:mimeType="text/plain" />
-        </intent>
-    </queries>
 </manifest>
