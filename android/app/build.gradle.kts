@@ -10,11 +10,12 @@ if (keystorePropertiesFile.exists()) keystoreProperties.load(java.io.FileInputSt
 
 android {
     namespace = "com.mdrifatdev.namaztime"
-    compileSdk = 37
+    // Android SDK 37 is not yet published on the GitHub runner; API 36 is the latest available stable SDK.
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.mdrifatdev.namaztime"
         minSdk = 26
-        targetSdk = 37
+        targetSdk = 36
         versionCode = 16
         versionName = "2.0.0"
     }
