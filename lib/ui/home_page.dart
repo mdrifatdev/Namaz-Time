@@ -603,7 +603,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                         ),
                       ),
                       if (isNext &&
-                          MediaQuery.sizeOf(context).width >= 340) ...[
+                          MediaQuery.sizeOf(context).width >= 380) ...[
                         const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -688,7 +688,7 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                           ),
                         ),
                         if (enabled &&
-                            MediaQuery.sizeOf(context).width >= 340)
+                            MediaQuery.sizeOf(context).width >= 380)
                           Icon(
                             Icons.arrow_drop_down,
                             size: 18,
