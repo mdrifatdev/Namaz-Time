@@ -28,7 +28,7 @@ android {
                 keyAlias = keystoreProperties["keyAlias"] as String?
                 keyPassword = keystoreProperties["keyPassword"] as String?
                 storePassword = keystoreProperties["storePassword"] as String?
-                storeFile = keystoreProperties["storeFile"]?.let { rootProject.file(it) }
+                storeFile = keystoreProperties["storeFile"]?.let { project.file(it) }
             }
         }
     }
