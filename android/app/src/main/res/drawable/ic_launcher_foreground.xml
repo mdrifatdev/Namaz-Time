@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon foreground: gold crescent and star, kept inside the
+     66% safe zone so launcher masks never crop them. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#E9B949"
+        android:pathData="M82.8,56.8A36,36 0 1,1 39.2,13.2a32,32 0 1,0 43.6,43.6z" />
+    <path
+        android:fillColor="#FFF3C7"
+        android:pathData="M78,22 L80.3,28.7 L87,31 L80.3,33.3 L78,40 L75.7,33.3 L69,31 L75.7,28.7 Z" />
+</vector>

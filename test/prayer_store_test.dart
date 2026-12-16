@@ -42,10 +42,13 @@ void main() {
   });
 
   test(
-    'a stored offset outside the valid choices falls back to default',
+    'a custom stored offset (e.g. 7) is kept, nonsense falls back',
     () async {
       SharedPreferences.setMockInitialValues({'prayer_offset_fajr': 7});
-      final settings = await PrayerStore.load();
+      var settings = await PrayerStore.load();
+      expect(settings[Prayer.fajr]!.offsetMinutes, 7);
+      SharedPreferences.setMockInitialValues({'prayer_offset_fajr': 999});
+      settings = await PrayerStore.load();
       expect(settings[Prayer.fajr]!.offsetMinutes, 5);
     },
   );
@@ -92,11 +95,28 @@ void main() {
     expect(await PrayerStore.loadSoundLength(), ReminderSound.long26);
   });
 
-  test('every reminder sound has its own channel and sound file', () {
-    final channels = ReminderSound.values.map((s) => s.channelId).toSet();
-    final files = ReminderSound.values.map((s) => s.resourceName).toSet();
-    expect(channels.length, ReminderSound.values.length);
-    expect(files.length, ReminderSound.values.length);
+  test('every sound style x length has its own channel and file', () {
+    final channels = <String>{};
+    final files = <String>{};
+    for (final style in ReminderSoundStyle.values) {
+      for (final length in ReminderSound.values) {
+        channels.add(style.channelId(length));
+        files.add(style.resourceName(length));
+      }
+    }
+    final combos =
+        ReminderSoundStyle.values.length * ReminderSound.values.length;
+    expect(channels.length, combos);
+    expect(files.length, combos);
+  });
+
+  test('sound style defaults to chime and round-trips', () async {
+    SharedPreferences.setMockInitialValues({});
+    expect(await PrayerStore.loadSoundStyle(), ReminderSoundStyle.chime);
+    await PrayerStore.saveSoundStyle(ReminderSoundStyle.bell);
+    expect(await PrayerStore.loadSoundStyle(), ReminderSoundStyle.bell);
+    SharedPreferences.setMockInitialValues({'reminder_sound_style': 'nope'});
+    expect(await PrayerStore.loadSoundStyle(), ReminderSoundStyle.chime);
   });
 
   test('live notification defaults to on and persists off', () async {

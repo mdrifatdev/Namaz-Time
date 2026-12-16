@@ -22,6 +22,7 @@ class _SettingsPageState extends State<SettingsPage> {
   ThemeMode _themeMode = ThemeMode.system;
   String _timeFormat = 'system';
   ReminderSound _soundLength = ReminderSound.defaultSound;
+  ReminderSoundStyle _soundStyle = ReminderSoundStyle.defaultStyle;
 
   @override
   void initState() {
@@ -34,11 +35,13 @@ class _SettingsPageState extends State<SettingsPage> {
       final theme = await PrayerStore.loadThemeMode();
       final format = await PrayerStore.loadTimeFormat();
       final sound = await PrayerStore.loadSoundLength();
+      final style = await PrayerStore.loadSoundStyle();
       if (!mounted) return;
       setState(() {
         _themeMode = theme;
         _timeFormat = format;
         _soundLength = sound;
+        _soundStyle = style;
       });
     } catch (_) {
       // Defaults stay on screen; a storage failure must not blank the UI.
@@ -63,6 +66,15 @@ class _SettingsPageState extends State<SettingsPage> {
     setState(() => _soundLength = sound);
     await PrayerStore.saveSoundLength(sound);
     await NotificationService.scheduleAll(await PrayerStore.load());
+  }
+
+  /// Saves the new sound style, re-schedules, and plays a preview so the
+  /// user hears exactly what the next reminder will sound like.
+  Future<void> _setSoundStyle(ReminderSoundStyle style) async {
+    setState(() => _soundStyle = style);
+    await PrayerStore.saveSoundStyle(style);
+    await NotificationService.scheduleAll(await PrayerStore.load());
+    await NotificationService.testSound();
   }
 
   @override
@@ -151,6 +163,20 @@ class _SettingsPageState extends State<SettingsPage> {
                     'Prayer reminders play a sound and vibrate. The ongoing '
                     'live notification stays silent on purpose — it updates '
                     'every minute.',
+                  ),
+                  const SizedBox(height: 16),
+                  const Text('Reminder sound'),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final style in ReminderSoundStyle.values)
+                        ChoiceChip(
+                          label: Text(style.label),
+                          selected: _soundStyle == style,
+                          onSelected: (_) => _setSoundStyle(style),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 16),
                   const Text('Reminder sound length'),

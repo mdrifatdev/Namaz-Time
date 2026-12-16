@@ -78,18 +78,23 @@ class NotificationService {
         .resolvePlatformSpecificImplementation<
           AndroidFlutterLocalNotificationsPlugin
         >();
-    for (final sound in ReminderSound.values) {
-      await android?.createNotificationChannel(
-        AndroidNotificationChannel(
-          sound.channelId,
-          'Prayer reminders (${sound.label})',
-          description: 'Daily reminder before each prayer time',
-          importance: Importance.high,
-          playSound: true,
-          sound: RawResourceAndroidNotificationSound(sound.resourceName),
-          enableVibration: true,
-        ),
-      );
+    // One channel per style x length combination (3 x 4 = 12).
+    for (final style in ReminderSoundStyle.values) {
+      for (final length in ReminderSound.values) {
+        await android?.createNotificationChannel(
+          AndroidNotificationChannel(
+            style.channelId(length),
+            style.channelName(length),
+            description: 'Daily reminder before each prayer time',
+            importance: Importance.high,
+            playSound: true,
+            sound: RawResourceAndroidNotificationSound(
+              style.resourceName(length),
+            ),
+            enableVibration: true,
+          ),
+        );
+      }
     }
     // Drop the old channels so they do not linger in system settings.
     for (final oldId in _oldChannelIds) {
@@ -185,6 +190,7 @@ class NotificationService {
     try {
       final mode = scheduleModeFor(await canScheduleExact());
       final sound = await PrayerStore.loadSoundLength();
+      final style = await PrayerStore.loadSoundStyle();
       // Only prayers whose reminder is switched on get an alarm; a
       // switched-off prayer must stay silent.
       for (final prayer in prayersWithReminders(settings)) {
@@ -197,6 +203,7 @@ class NotificationService {
             body: setting.notificationBody(prayer.label),
             scheduledDate: first,
             notificationDetails: _reminderDetails(
+              style,
               sound,
               bigText: setting.notificationBody(prayer.label),
             ),
@@ -241,11 +248,13 @@ class NotificationService {
     try {
       await init();
       final sound = await PrayerStore.loadSoundLength();
+      final style = await PrayerStore.loadSoundStyle();
       await _plugin.show(
         id: 999,
         title: 'Namaz Time',
         body: 'Test — this is how your prayer reminder will sound.',
         notificationDetails: _reminderDetails(
+          style,
           sound,
           bigText: 'Test — this is how your prayer reminder will sound.',
         ),
@@ -258,18 +267,21 @@ class NotificationService {
   /// an alarm clock alert. Shared by real reminders and the test sound
   /// so what the user tests is exactly what rings.
   static NotificationDetails _reminderDetails(
+    ReminderSoundStyle style,
     ReminderSound sound, {
     required String bigText,
   }) {
     return NotificationDetails(
       android: AndroidNotificationDetails(
-        sound.channelId,
-        'Prayer reminders (${sound.label})',
+        style.channelId(sound),
+        style.channelName(sound),
         channelDescription: 'Daily reminder before each prayer time',
         importance: Importance.high,
         priority: Priority.high,
         playSound: true,
-        sound: RawResourceAndroidNotificationSound(sound.resourceName),
+        sound: RawResourceAndroidNotificationSound(
+          style.resourceName(sound),
+        ),
         enableVibration: true,
         icon: '@drawable/ic_notification',
         color: const Color(0xFF0F766E),

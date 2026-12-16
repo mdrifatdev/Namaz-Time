@@ -4,4 +4,4 @@
      resources, so the resource shrinker would strip them from the
      release APK. Keep them explicitly. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@raw/prayer_reminder_5,@raw/prayer_reminder_15,@raw/prayer_reminder_long,@raw/prayer_reminder_45" />
+    tools:keep="@raw/prayer_reminder_5,@raw/prayer_reminder_15,@raw/prayer_reminder_long,@raw/prayer_reminder_45,@raw/prayer_bell_5,@raw/prayer_bell_15,@raw/prayer_bell_26,@raw/prayer_bell_45,@raw/prayer_tone_5,@raw/prayer_tone_15,@raw/prayer_tone_26,@raw/prayer_tone_45" />

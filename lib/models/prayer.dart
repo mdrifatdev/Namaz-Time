@@ -36,9 +36,13 @@ extension PrayerInfo on Prayer {
   };
 }
 
-/// Reminder offsets the user can pick, in minutes before the prayer time.
-/// 0 means the notification fires exactly at the prayer time.
+/// Reminder offset presets the user can pick, in minutes before the
+/// prayer time. 0 means the notification fires exactly at the prayer
+/// time. Any custom value up to [maxOffsetMinutes] is also allowed.
 const List<int> reminderOffsets = [0, 5, 10, 15, 30];
+
+/// Largest custom reminder offset, in minutes before the prayer.
+const int maxOffsetMinutes = 120;
 
 /// Default reminder offset (minutes before the prayer time).
 const int defaultOffsetMinutes = 5;

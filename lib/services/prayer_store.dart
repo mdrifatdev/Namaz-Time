@@ -28,13 +28,15 @@ class PrayerStore {
         time: storedTime == null
             ? defaults.time
             : _parseTime(storedTime) ?? defaults.time,
-        // A stored offset outside the 0/5/10/15/30 choices (e.g. corrupt
-        // prefs) would crash the reminder dropdown, which requires its
-        // value to be one of its items — fall back to the default instead.
+        // Presets are 0/5/10/15/30, but the user can also set any custom
+        // offset up to 120 minutes. Anything outside 0–120 (e.g. corrupt
+        // prefs) falls back to the default instead of breaking scheduling.
         offsetMinutes:
-            storedOffset != null && reminderOffsets.contains(storedOffset)
-            ? storedOffset
-            : defaults.offsetMinutes,
+            storedOffset != null &&
+                    storedOffset >= 0 &&
+                    storedOffset <= maxOffsetMinutes
+                ? storedOffset
+                : defaults.offsetMinutes,
         // Reminders are on until the user switches a specific one off.
         reminderEnabled: prefs.getBool(_enabledKey(prayer)) ?? true,
       );
@@ -87,6 +89,19 @@ class PrayerStore {
   static Future<void> saveSoundLength(ReminderSound sound) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(soundLengthKey, sound.key);
+  }
+
+  static const String soundStyleKey = 'reminder_sound_style';
+
+  /// Which reminder sound style the user picked (default: chime).
+  static Future<ReminderSoundStyle> loadSoundStyle() async {
+    final prefs = await SharedPreferences.getInstance();
+    return ReminderSoundStyle.fromKey(prefs.getString(soundStyleKey));
+  }
+
+  static Future<void> saveSoundStyle(ReminderSoundStyle style) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(soundStyleKey, style.key);
   }
 
   static const String themeModeKey = 'theme_mode';

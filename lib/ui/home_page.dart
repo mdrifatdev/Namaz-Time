@@ -181,6 +181,47 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
     await _applyChange();
   }
 
+  /// Lets the user type any reminder offset (e.g. 7 minutes before)
+  /// instead of only the 0/5/10/15/30 presets.
+  Future<void> _customOffset(Prayer prayer) async {
+    final current = _settings[prayer]!.offsetMinutes;
+    final controller = TextEditingController(text: '$current');
+    final picked = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('${prayer.label} reminder'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.number,
+          autofocus: true,
+          decoration: const InputDecoration(
+            labelText: 'Minutes before prayer',
+            hintText: 'e.g. 7',
+            suffixText: 'min',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final value = int.tryParse(controller.text.trim());
+              if (value == null || value < 0 || value > maxOffsetMinutes) {
+                return;
+              }
+              Navigator.of(context).pop(value);
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (picked != null) await _changeOffset(prayer, picked);
+  }
+
   Future<void> _toggleLive(bool enabled) async {
     setState(() => _liveEnabled = enabled);
     await PrayerStore.saveLiveEnabled(enabled);
@@ -608,17 +649,39 @@ class _HomePageState extends State<HomePage> with WidgetsBindingObserver {
                     tooltip: 'Change reminder for ${prayer.label}',
                     padding: EdgeInsets.zero,
                     enabled: enabled,
-                    onSelected: (value) => _changeOffset(prayer, value),
+                    onSelected: (value) => value < 0
+                        ? _customOffset(prayer)
+                        : _changeOffset(prayer, value),
                     itemBuilder: (context) => [
                       for (final offset in reminderOffsets)
                         PopupMenuItem(
                           value: offset,
-                          child: Text(
-                            offset == 0
-                                ? 'At prayer time'
-                                : '$offset min before',
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  offset == 0
+                                      ? 'At prayer time'
+                                      : '$offset min before',
+                                ),
+                              ),
+                              if (setting.offsetMinutes == offset)
+                                const Icon(Icons.check, size: 18),
+                            ],
                           ),
                         ),
+                      const PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: -1,
+                        child: Row(
+                          children: [
+                            const Expanded(child: Text('Custom…')),
+                            if (!reminderOffsets
+                                .contains(setting.offsetMinutes))
+                              Text('${setting.offsetMinutes} min'),
+                          ],
+                        ),
+                      ),
                     ],
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
