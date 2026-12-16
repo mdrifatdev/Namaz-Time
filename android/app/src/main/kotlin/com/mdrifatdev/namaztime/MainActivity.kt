@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.*
@@ -35,6 +37,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable fun NamazTheme(content: @Composable () -> Unit) { MaterialTheme(colorScheme=lightColorScheme(primary=Color(0xFF0B6B5F),secondary=Color(0xFFD29B27),surface=Color(0xFFFFFBF5)), content=content) }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable fun NamazApp(context: Context) {
     var settings by remember { mutableStateOf<AppSettings?>(null) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
@@ -49,8 +52,8 @@ class MainActivity : ComponentActivity() {
             item { Text("Today's Waqt",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold) }
             items(calculateWaqt(s)) { w -> WaqtRow(w) }
             item { Text("Prayer reminders",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold) }
-            items(Prayer.values().toList()) { p -> PrayerRow(context,p,s){ updated -> settings=updated; context.lifecycleScope.launch { SettingsStore.save(context,updated); ReminderScheduler.reschedule(context,updated) } } }
-            item { Card(shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.secondaryContainer)) { Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){ Icon(Icons.Default.Notifications,"Live notification"); Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)){ Text("Live notification",fontWeight=FontWeight.Bold); Text("Show the next prayer countdown") }; Switch(checked=s.live,onCheckedChange={settings=s.copy(live=it); context.lifecycleScope.launch{SettingsStore.save(context,s.copy(live=it))}}) } } }
+            items(Prayer.values().toList()) { p -> PrayerRow(context,p,s){ updated -> settings=updated; CoroutineScope(Dispatchers.IO).launch { SettingsStore.save(context,updated); ReminderScheduler.reschedule(context,updated) } } }
+            item { Card(shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.secondaryContainer)) { Row(Modifier.padding(16.dp),verticalAlignment=Alignment.CenterVertically){ Icon(Icons.Default.Notifications,"Live notification"); Spacer(Modifier.width(12.dp)); Column(Modifier.weight(1f)){ Text("Live notification",fontWeight=FontWeight.Bold); Text("Show the next prayer countdown") }; Switch(checked=s.live,onCheckedChange={settings=s.copy(live=it); CoroutineScope(Dispatchers.IO).launch{SettingsStore.save(context,s.copy(live=it))}}) } } }
             item { Text("Times are manual reminders. Waqt times are calculated for display only.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.padding(bottom=24.dp)) }
         }
     }
