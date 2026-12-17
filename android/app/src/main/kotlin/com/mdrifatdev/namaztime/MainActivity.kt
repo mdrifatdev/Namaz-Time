@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NamazApp(context: Context) {
     var settings by remember { mutableStateOf<AppSettings?>(null) }
