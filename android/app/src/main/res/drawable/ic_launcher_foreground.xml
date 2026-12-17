@@ -1,20 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Adaptive icon foreground: minimal gold crescent and star.
-     All artwork stays inside the 66dp safe-zone circle (centre 54,54,
-     radius 33) so circle, squircle and rounded-square launcher masks
-     on any device show the full mark without cropping. -->
+<!-- Adaptive icon foreground: gold crescent with clock hands in its
+     opening. Pure geometry on the 108dp grid: crescent is two circles
+     (outer centre 54,53 r27; cut centre 65,44 r22), hands are one
+     4dp round-cap stroke. Flat colours only, no gradient or glow.
+     All artwork stays inside the 66dp safe-zone circle so every
+     launcher mask shows the full mark. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Crescent: outer circle minus offset inner circle (even-odd). -->
     <path
         android:fillColor="#E9B949"
         android:fillType="evenOdd"
-        android:pathData="M24,55a25,25 0 1,0 50,0a25,25 0 1,0 -50,0zM38.5,46.5a21,21 0 1,0 42,0a21,21 0 1,0 -42,0z" />
-    <!-- Four-point star in the crescent opening. -->
+        android:pathData="M27,53a27,27 0 1,0 54,0a27,27 0 1,0 -54,0zM43,44a22,22 0 1,0 44,0a22,22 0 1,0 -44,0z" />
+    <path
+        android:pathData="M66,37 L66,46 L73.5,46"
+        android:strokeColor="#FFF3C7"
+        android:strokeWidth="4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
     <path
         android:fillColor="#FFF3C7"
-        android:pathData="M72,29 L74,34 L79,36 L74,38 L72,43 L70,38 L65,36 L70,34 Z" />
+        android:pathData="M63.4,46a2.6,2.6 0 1,0 5.2,0a2.6,2.6 0 1,0 -5.2,0z" />
 </vector>
