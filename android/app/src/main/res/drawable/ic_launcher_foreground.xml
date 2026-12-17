@@ -1,15 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Adaptive icon foreground: gold crescent and star, kept inside the
-     66% safe zone so launcher masks never crop them. -->
+<!-- Adaptive icon foreground: minimal gold crescent and star.
+     All artwork stays inside the 66dp safe-zone circle (centre 54,54,
+     radius 33) so circle, squircle and rounded-square launcher masks
+     on any device show the full mark without cropping. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <!-- Crescent: outer circle minus offset inner circle (even-odd). -->
     <path
         android:fillColor="#E9B949"
-        android:pathData="M84,60A38,38 0 1,1 42,14a34,34 0 1,0 42,46z" />
+        android:fillType="evenOdd"
+        android:pathData="M24,55a25,25 0 1,0 50,0a25,25 0 1,0 -50,0zM38.5,46.5a21,21 0 1,0 42,0a21,21 0 1,0 -42,0z" />
+    <!-- Four-point star in the crescent opening. -->
     <path
         android:fillColor="#FFF3C7"
-        android:pathData="M78,20 L80.8,27.2 L88,30 L80.8,32.8 L78,40 L75.2,32.8 L68,30 L75.2,27.2 Z" />
+        android:pathData="M72,29 L74,34 L79,36 L74,38 L72,43 L70,38 L65,36 L70,34 Z" />
 </vector>
