@@ -142,6 +142,7 @@ fun PrayerRow(context: Context, prayer: Prayer, settings: AppSettings, format: S
     val reminder = settings.reminders[prayer] ?: return
     Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+            Text("Custom reminder time", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.AccessTime, prayer.title, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(8.dp))
                 Column(Modifier.weight(1f)) { Text(prayer.title, fontWeight = FontWeight.Bold); Text(if (reminder.enabled) "Reminder ${if (reminder.offset == 0) "at prayer time" else "${reminder.offset} min before"}" else "Reminder off", style = MaterialTheme.typography.bodySmall) }
@@ -177,6 +178,14 @@ fun SettingsSheet(settings: AppSettings, onDismiss: () -> Unit, onSave: (AppSett
             HorizontalDivider()
             Text("Notifications", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Live notification", fontWeight = FontWeight.SemiBold); Text("Keep the next-prayer countdown visible") }; Switch(settings.live, { onSave(settings.copy(live = it)) }) }
+            HorizontalDivider()
+            Text("Notification sound", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text("Choose the sound used for prayer reminders", style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("chime" to "Chime", "bell" to "Bell", "tone" to "Tone", "reminder" to "Long reminder").forEach { (key, label) ->
+                    FilterChip(settings.soundStyle == key, { onSave(settings.copy(soundStyle = key)) }, label = { Text(label) })
+                }
+            }
             Text("Changes save automatically.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
         }
