@@ -52,9 +52,10 @@ fun NamazApp(context: Context) {
 
     LaunchedEffect(Unit) {
         settings = SettingsStore.load(context)
-        while (true) { kotlinx.coroutines.delay(1000); now = LocalDateTime.now() }
+        while (true) { kotlinx.coroutines.delay(30_000); now = LocalDateTime.now() }
     }
     val s = settings ?: return
+    val waqt = remember(s.district, now.toLocalDate()) { calculateWaqt(s, now.toLocalDate()) }
     val save: (AppSettings) -> Unit = { updated ->
         settings = updated
         scope.launch(Dispatchers.IO) { SettingsStore.save(context, updated); ReminderScheduler.reschedule(context, updated) }
@@ -83,7 +84,7 @@ fun NamazApp(context: Context) {
                         LazyColumn(Modifier.weight(0.9f), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
                             item { CountdownCard(next.key, diff, Modifier.fillMaxWidth()) }
                             item { SectionTitle("Today’s Waqt") }
-                            items(calculateWaqt(s)) { WaqtRow(it, timeFormat) }
+                            items(waqt) { WaqtRow(it, timeFormat) }
                         }
                         LazyColumn(Modifier.weight(1.1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
                             item { SectionTitle("Prayer reminders") }
@@ -96,7 +97,7 @@ fun NamazApp(context: Context) {
                     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)) {
                         item { CountdownCard(next.key, diff, Modifier.fillMaxWidth()) }
                         item { SectionTitle("Today’s Waqt") }
-                        items(calculateWaqt(s)) { WaqtRow(it, timeFormat) }
+                        items(waqt) { WaqtRow(it, timeFormat) }
                         item { SectionTitle("Prayer reminders") }
                         items(Prayer.values().toList()) { p -> PrayerRow(context, p, s, timeFormat, save) }
                         item { LiveNotificationCard(s.live) { save(s.copy(live = it)) } }
