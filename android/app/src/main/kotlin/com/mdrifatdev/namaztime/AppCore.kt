@@ -36,7 +36,7 @@ object SettingsStore {
         val map = Prayer.values().associateWith { p ->
             val key = p.name.lowercase()
             val oldTime = old.getString("flutter.prayer_time_$key", null)
-            val time = LocalTime.parse(d[t(p)] ?: oldTime ?: p.default.toString())
+            val time = runCatching { LocalTime.parse(d[t(p)] ?: oldTime ?: p.default.toString()) }.getOrDefault(p.default)
             val oldOffset = if (old.contains("flutter.prayer_offset_$key")) old.getInt("flutter.prayer_offset_$key", 5) else 5
             Reminder(time, (d[o(p)] ?: oldOffset).coerceIn(0,120), d[e(p)] ?: old.getBoolean("flutter.prayer_reminder_enabled_$key", true))
         }
