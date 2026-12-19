@@ -92,6 +92,7 @@ fun NamazApp(context: Context) {
         val nextStart = if (next.start.isAfter(now.toLocalTime())) next.start else next.start.plusHours(24)
         val diff = Duration.between(now.toLocalTime(), nextStart)
         val progress = current?.let { progressBetween(it.start, it.end, now.toLocalTime()) } ?: 0f
+        val currentReminder = current?.let { s.reminders[it.prayer] }
 
         Scaffold(
             topBar = {
@@ -105,7 +106,7 @@ fun NamazApp(context: Context) {
                 val wide = maxWidth >= 700.dp
                 if (wide) {
                     Row(Modifier.fillMaxSize().padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        WaqtColumn(Modifier.weight(0.95f), waqt, forbidden, current, next, diff, progress, s.format, now)
+                        WaqtColumn(Modifier.weight(0.95f), waqt, forbidden, current, currentReminder, next, diff, progress, s.format, now)
                         ReminderColumn(context, Modifier.weight(1.05f), s, save)
                     }
                 } else {
@@ -114,6 +115,7 @@ fun NamazApp(context: Context) {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
                     ) {
+                        item { CurrentPrayerCard(current, currentReminder, s.format, Modifier.fillMaxWidth()) }
                         item { CountdownCard(next.prayer, next.start, diff, progress, s.format, Modifier.fillMaxWidth()) }
                         item { SectionTitle("Today’s Waqt") }
                         items(waqt) { WaqtRow(it, s.format, current?.prayer, now.toLocalTime()) }
@@ -136,6 +138,7 @@ private fun WaqtColumn(
     waqt: List<Waqt>,
     forbidden: List<ForbiddenTime>,
     current: Waqt?,
+    currentReminder: Reminder?,
     next: Waqt,
     diff: Duration,
     progress: Float,
@@ -143,6 +146,7 @@ private fun WaqtColumn(
     now: LocalDateTime
 ) {
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
+        item { CurrentPrayerCard(current, currentReminder, format, Modifier.fillMaxWidth()) }
         item { CountdownCard(next.prayer, next.start, diff, progress, format, Modifier.fillMaxWidth()) }
         item { SectionTitle("Today’s Waqt") }
         items(waqt) { WaqtRow(it, format, current?.prayer, now.toLocalTime()) }
@@ -198,6 +202,30 @@ fun CountdownCard(prayer: Prayer, start: LocalTime, diff: Duration, progress: Fl
                 LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, color = Color.White, trackColor = Color.White.copy(alpha = .25f), modifier = Modifier.fillMaxWidth().height(8.dp))
                 Text("${(progress * 100).toInt()}% of the current waqt elapsed", color = Color.White.copy(alpha = .86f), style = MaterialTheme.typography.labelSmall)
             }
+        }
+    }
+}
+
+@Composable
+fun CurrentPrayerCard(current: Waqt?, reminder: Reminder?, format: String, modifier: Modifier) {
+    Card(modifier = modifier, shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(if (current == null) Icons.Default.Schedule else prayerIcon(current.prayer), "Current prayer", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("NOW PRAYER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.5.sp)
+                Text(current?.prayer?.title ?: "No active waqt", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(
+                    when {
+                        current == null -> "Waiting for the next waqt"
+                        reminder == null || !reminder.enabled -> "Reminder off • Waqt started at ${timeLabel(current.start, format)}"
+                        else -> "Reminder time: ${timeLabel(reminder.time, format)}"
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+            if (current != null) Text(timeLabel(current.start, format), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -286,11 +314,12 @@ fun PrayerRow(context: Context, prayer: Prayer, settings: AppSettings, format: S
 
 @Composable
 fun ForbiddenTimesCard(times: List<ForbiddenTime>, format: String) {
-    Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer)) {
+    val forbiddenRed = Color(0xFFD32F2F)
+    Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFFFFE5E2)), border = androidx.compose.foundation.BorderStroke(2.dp, forbiddenRed)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("Forbidden times", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Avoid voluntary prayer during these solar times (calculated offline).", style = MaterialTheme.typography.bodySmall)
-            times.forEach { Text("${it.title}: ${timeLabel(it.time, format)}", style = MaterialTheme.typography.bodyMedium) }
+            Text("Forbidden times", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = forbiddenRed)
+            Text("Avoid voluntary prayer during these solar times (calculated offline).", style = MaterialTheme.typography.bodySmall, color = Color(0xFF7F1D1D))
+            times.forEach { Text("${it.title}: ${timeLabel(it.time, format)}", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF991B1B), fontWeight = FontWeight.SemiBold) }
         }
     }
 }
