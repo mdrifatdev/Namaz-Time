@@ -115,7 +115,7 @@ fun NamazApp(context: Context) {
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
                     ) {
-                        item { CurrentPrayerCard(current, currentReminder, s.format, Modifier.fillMaxWidth()) }
+                        item { CurrentPrayerCard(current, currentReminder, s.format, now.toLocalTime(), progress, Modifier.fillMaxWidth()) }
                         item { CountdownCard(next.prayer, next.start, diff, progress, s.format, Modifier.fillMaxWidth()) }
                         item { SectionTitle("Today’s Waqt") }
                         items(waqt) { WaqtRow(it, s.format, current?.prayer, now.toLocalTime()) }
@@ -146,7 +146,7 @@ private fun WaqtColumn(
     now: LocalDateTime
 ) {
     LazyColumn(modifier, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
-        item { CurrentPrayerCard(current, currentReminder, format, Modifier.fillMaxWidth()) }
+        item { CurrentPrayerCard(current, currentReminder, format, now.toLocalTime(), progress, Modifier.fillMaxWidth()) }
         item { CountdownCard(next.prayer, next.start, diff, progress, format, Modifier.fillMaxWidth()) }
         item { SectionTitle("Today’s Waqt") }
         items(waqt) { WaqtRow(it, format, current?.prayer, now.toLocalTime()) }
@@ -207,25 +207,26 @@ fun CountdownCard(prayer: Prayer, start: LocalTime, diff: Duration, progress: Fl
 }
 
 @Composable
-fun CurrentPrayerCard(current: Waqt?, reminder: Reminder?, format: String, modifier: Modifier) {
+fun CurrentPrayerCard(current: Waqt?, reminder: Reminder?, format: String, now: LocalTime, progress: Float, modifier: Modifier) {
     Card(modifier = modifier, shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (current == null) Icons.Default.Schedule else prayerIcon(current.prayer), "Current prayer", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
             Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("NOW PRAYER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.5.sp)
                 Text(current?.prayer?.title ?: "No active waqt", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(7.dp), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .18f))
                 Text(
                     when {
                         current == null -> "Waiting for the next waqt"
-                        reminder == null || !reminder.enabled -> "Reminder off • Waqt started at ${timeLabel(current.start, format)}"
-                        else -> "Reminder time: ${timeLabel(reminder.time, format)}"
+                        reminder == null || !reminder.enabled -> "Reminder off"
+                        else -> "Reminder in ${minutesUntilReminder(now, reminder.time)} min"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
-            if (current != null) Text(timeLabel(current.start, format), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            if (current != null) Text(timeLabel(current.start, format), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Top))
         }
     }
 }
@@ -414,6 +415,9 @@ private fun progressBetween(start: LocalTime, end: LocalTime, now: LocalTime): F
     val elapsed = cyclicMinutes(start, now).coerceIn(0, total)
     return elapsed.toFloat() / total.toFloat()
 }
+
+private fun minutesUntilReminder(now: LocalTime, reminder: LocalTime): Long =
+    Duration.between(now, reminder).toMinutes().coerceAtLeast(0)
 
 private fun cyclicMinutes(start: LocalTime, end: LocalTime): Long {
     var minutes = Duration.between(start, end).toMinutes()
