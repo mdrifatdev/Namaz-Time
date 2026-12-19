@@ -64,8 +64,13 @@ class ReminderReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val settings = SettingsStore.load(context)
-                postPrayerNotification(context, prayer, offset, settings)
-                ReminderScheduler.reschedule(context, settings)
+                try {
+                    postPrayerNotification(context, prayer, offset, settings)
+                } catch (_: RuntimeException) {
+                    // Notification failure must not prevent the next alarm from being scheduled.
+                } finally {
+                    ReminderScheduler.reschedule(context, settings)
+                }
             } finally {
                 pending.finish()
             }
