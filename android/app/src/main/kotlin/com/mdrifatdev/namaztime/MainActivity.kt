@@ -229,6 +229,8 @@ fun WaqtRow(w: Waqt, format: String, current: Prayer?, now: LocalTime) {
 fun PrayerRow(context: Context, prayer: Prayer, settings: AppSettings, format: String, onSave: (AppSettings) -> Unit) {
     val reminder = settings.reminders[prayer] ?: return
     var expanded by remember(prayer) { mutableStateOf(false) }
+    var customOffsetDialog by remember { mutableStateOf(false) }
+    var customOffsetText by remember(reminder.offset) { mutableStateOf(reminder.offset.toString()) }
     Card(onClick = { expanded = !expanded }, shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -246,14 +248,39 @@ fun PrayerRow(context: Context, prayer: Prayer, settings: AppSettings, format: S
                     Box {
                         OutlinedButton(onClick = { menu = true }) { Text(if (reminder.offset == 0) "At time" else "${reminder.offset} min") }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                            listOf(0, 5, 10, 15, 30).forEach { offset ->
+                            listOf(0, 5, 10, 20, 30).forEach { offset ->
                                 DropdownMenuItem(text = { Text(if (offset == 0) "At prayer time" else "$offset minutes before") }, onClick = { menu = false; onSave(settings.copy(reminders = settings.reminders + (prayer to reminder.copy(offset = offset)))) })
                             }
+                            DropdownMenuItem(text = { Text("Custom…") }, onClick = { menu = false; customOffsetText = reminder.offset.toString(); customOffsetDialog = true })
                         }
                     }
                 }
             }
         }
+    }
+    if (customOffsetDialog) {
+        AlertDialog(
+            onDismissRequest = { customOffsetDialog = false },
+            title = { Text("Custom reminder offset") },
+            text = {
+                OutlinedTextField(
+                    value = customOffsetText,
+                    onValueChange = { value -> if (value.all { it.isDigit() } && value.length <= 3) customOffsetText = value },
+                    label = { Text("Minutes before prayer") },
+                    supportingText = { Text("Enter a value from 0 to 120") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    customOffsetText.toIntOrNull()?.takeIf { it in 0..120 }?.let { offset ->
+                        onSave(settings.copy(reminders = settings.reminders + (prayer to reminder.copy(offset = offset))))
+                        customOffsetDialog = false
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { customOffsetDialog = false }) { Text("Cancel") } }
+        )
     }
 }
 
