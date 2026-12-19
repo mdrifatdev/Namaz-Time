@@ -14,7 +14,13 @@ import java.util.*
 val Context.appDataStore by preferencesDataStore("namaz_settings")
 
 enum class Prayer(val title: String, val default: LocalTime) { Fajr("Fajr", LocalTime.of(5,0)), Dhuhr("Dhuhr", LocalTime.of(12,15)), Asr("Asr", LocalTime.of(16,0)), Maghrib("Maghrib", LocalTime.of(17,45)), Isha("Isha", LocalTime.of(19,30)) }
-data class Reminder(val time: LocalTime, val offset: Int, val enabled: Boolean)
+data class Reminder(
+    val time: LocalTime,
+    val offset: Int,
+    val enabled: Boolean,
+    val silentEnabled: Boolean = false,
+    val silentMinutes: Int = 10
+)
 data class AppSettings(val reminders: Map<Prayer, Reminder>, val live: Boolean = true, val theme: String = "system", val format: String = "system", val soundStyle: String = "chime", val soundLength: String = "26", val district: String = "Dhaka")
 data class Waqt(val prayer: Prayer, val start: LocalTime, val end: LocalTime)
 data class ForbiddenTime(val title: String, val time: LocalTime)
@@ -28,6 +34,8 @@ object SettingsStore {
     private fun t(p: Prayer) = stringPreferencesKey("time_${p.name.lowercase()}")
     private fun o(p: Prayer) = intPreferencesKey("offset_${p.name.lowercase()}")
     private fun e(p: Prayer) = booleanPreferencesKey("enabled_${p.name.lowercase()}")
+    private fun silentEnabled(p: Prayer) = booleanPreferencesKey("silent_enabled_${p.name.lowercase()}")
+    private fun silentMinutes(p: Prayer) = intPreferencesKey("silent_minutes_${p.name.lowercase()}")
     private val live = booleanPreferencesKey("live")
     private val theme = stringPreferencesKey("theme")
     private val format = stringPreferencesKey("format")
@@ -50,14 +58,26 @@ object SettingsStore {
                 is String -> value.toIntOrNull() ?: 5
                 else -> 5
             }
-            Reminder(time, (d[o(p)] ?: oldOffset).coerceIn(0,120), d[e(p)] ?: legacyBoolean(old, "flutter.prayer_reminder_enabled_$key", true))
+            Reminder(
+                time = time,
+                offset = (d[o(p)] ?: oldOffset).coerceIn(0,120),
+                enabled = d[e(p)] ?: legacyBoolean(old, "flutter.prayer_reminder_enabled_$key", true),
+                silentEnabled = d[silentEnabled(p)] ?: false,
+                silentMinutes = (d[silentMinutes(p)] ?: 10).coerceIn(1, SilentScheduler.MAX_DURATION_MINUTES)
+            )
         }
         val savedDistrict = d[district] ?: legacyString(old, "district", "Dhaka")
         return AppSettings(map, d[live] ?: legacyBoolean(old, "flutter.live_notification", true), d[theme] ?: legacyString(old, "flutter.theme_mode", "system"), d[format] ?: legacyString(old, "flutter.time_format", "system"), (d[soundStyle] ?: legacyString(old, "flutter.reminder_sound_style", "chime")).let { if (it in setOf("chime", "bell", "tone", "reminder")) it else "chime" }, d[soundLength] ?: legacyString(old, "flutter.reminder_sound_length", "26"), savedDistrict.takeIf { it in Districts.all } ?: "Dhaka")
     }
 
     suspend fun save(context: Context, settings: AppSettings) {
-        context.appDataStore.edit { p -> settings.reminders.forEach { (pr, r) -> p[t(pr)] = r.time.toString(); p[o(pr)] = r.offset; p[e(pr)] = r.enabled }; p[live]=settings.live; p[theme]=settings.theme; p[format]=settings.format; p[soundStyle]=settings.soundStyle; p[soundLength]=settings.soundLength; p[district]=settings.district }
+        context.appDataStore.edit { p -> settings.reminders.forEach { (pr, r) ->
+            p[t(pr)] = r.time.toString()
+            p[o(pr)] = r.offset
+            p[e(pr)] = r.enabled
+            p[silentEnabled(pr)] = r.silentEnabled
+            p[silentMinutes(pr)] = r.silentMinutes.coerceIn(1, SilentScheduler.MAX_DURATION_MINUTES)
+        }; p[live]=settings.live; p[theme]=settings.theme; p[format]=settings.format; p[soundStyle]=settings.soundStyle; p[soundLength]=settings.soundLength; p[district]=settings.district }
     }
 }
 
@@ -117,5 +137,138 @@ object ReminderScheduler {
                 alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
             }
         }
+    }
+}
+
+object SilentModeController {
+    private const val PREFS = "prayer_silent_state"
+    private const val ACTIVE_PRAYERS = "active_prayers"
+    private const val PREVIOUS_FILTER = "previous_filter"
+    private val lock = Any()
+
+    fun start(context: Context, prayer: String) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (!manager.isNotificationPolicyAccessGranted) return
+
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val active = prefs.getStringSet(ACTIVE_PRAYERS, emptySet()).orEmpty().toMutableSet()
+            if (prayer in active) {
+                try {
+                    manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                } catch (error: SecurityException) {
+                    android.util.Log.w("SilentMode", "Do Not Disturb access was revoked before silent mode started", error)
+                }
+                return
+            }
+            if (active.isEmpty()) {
+                prefs.edit().putInt(PREVIOUS_FILTER, manager.currentInterruptionFilter).commit()
+            }
+            active.add(prayer)
+            prefs.edit().putStringSet(ACTIVE_PRAYERS, active).commit()
+            try {
+                manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+            } catch (error: SecurityException) {
+                active.remove(prayer)
+                prefs.edit().putStringSet(ACTIVE_PRAYERS, active).apply()
+                android.util.Log.w("SilentMode", "Do Not Disturb access was revoked before silent mode started", error)
+            }
+        }
+    }
+
+    fun end(context: Context, prayer: String) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        if (!manager.isNotificationPolicyAccessGranted) return
+
+        synchronized(lock) {
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val active = prefs.getStringSet(ACTIVE_PRAYERS, emptySet()).orEmpty().toMutableSet()
+            if (!active.remove(prayer)) return
+            if (active.isNotEmpty()) {
+                prefs.edit().putStringSet(ACTIVE_PRAYERS, active).commit()
+                return
+            }
+
+            val previous = prefs.getInt(PREVIOUS_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL)
+            try {
+                if (manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+                    manager.setInterruptionFilter(previous)
+                }
+                prefs.edit().remove(ACTIVE_PRAYERS).remove(PREVIOUS_FILTER).commit()
+            } catch (error: SecurityException) {
+                prefs.edit().putStringSet(ACTIVE_PRAYERS, active).commit()
+                android.util.Log.w("SilentMode", "Do Not Disturb access was revoked before restoring the previous mode", error)
+            }
+        }
+    }
+}
+
+object SilentScheduler {
+    const val MAX_DURATION_MINUTES = 1439
+    const val ACTION_ON = "com.mdrifatdev.namaztime.SILENT_ON"
+    const val ACTION_OFF = "com.mdrifatdev.namaztime.SILENT_OFF"
+    private val lock = Any()
+
+    fun reschedule(context: Context, settings: AppSettings) {
+        synchronized(lock) {
+            val alarm = context.getSystemService(AlarmManager::class.java)
+            val now = LocalDateTime.now()
+            Prayer.values().forEach { prayer ->
+                val reminder = settings.reminders.getValue(prayer)
+                val startPending = pendingIntent(context, prayer, ACTION_ON)
+                val endPending = pendingIntent(context, prayer, ACTION_OFF)
+                alarm.cancel(startPending)
+                alarm.cancel(endPending)
+
+                if (!reminder.silentEnabled) {
+                    SilentModeController.end(context, prayer.name)
+                    return@forEach
+                }
+
+                val startToday = LocalDateTime.of(now.toLocalDate(), reminder.time)
+                val endToday = startToday.plusMinutes(reminder.silentMinutes.toLong())
+                when {
+                    now.isBefore(startToday) -> {
+                        SilentModeController.end(context, prayer.name)
+                        schedule(alarm, startPending, startToday)
+                        schedule(alarm, endPending, endToday)
+                    }
+                    now.isBefore(endToday) -> {
+                        SilentModeController.start(context, prayer.name)
+                        schedule(alarm, endPending, endToday)
+                        schedule(alarm, startPending, startToday.plusDays(1))
+                    }
+                    else -> {
+                        SilentModeController.end(context, prayer.name)
+                        val nextStart = startToday.plusDays(1)
+                        schedule(alarm, startPending, nextStart)
+                        schedule(alarm, endPending, nextStart.plusMinutes(reminder.silentMinutes.toLong()))
+                    }
+                }
+            }
+        }
+    }
+
+    private fun schedule(alarm: AlarmManager, pending: PendingIntent, time: LocalDateTime) {
+        val triggerAt = time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        try {
+            alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+        } catch (error: SecurityException) {
+            android.util.Log.w("SilentMode", "Exact silent-mode alarm unavailable; using an inexact alarm", error)
+            alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+        }
+    }
+
+    private fun pendingIntent(context: Context, prayer: Prayer, action: String): PendingIntent {
+        val intent = Intent(context, SilentReceiver::class.java)
+            .setAction(action)
+            .putExtra("prayer", prayer.name)
+        val requestCode = prayer.ordinal * 2 + (if (action == ACTION_ON) 0 else 1)
+        return PendingIntent.getBroadcast(
+            context,
+            requestCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 }
