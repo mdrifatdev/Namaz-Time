@@ -30,17 +30,24 @@ object SettingsStore {
     private val soundLength = stringPreferencesKey("sound_length")
     private val district = stringPreferencesKey("district")
 
+    private fun legacyString(prefs: android.content.SharedPreferences, key: String, default: String): String = prefs.all[key]?.toString() ?: default
+    private fun legacyBoolean(prefs: android.content.SharedPreferences, key: String, default: Boolean): Boolean = (prefs.all[key] as? Boolean) ?: default
+
     suspend fun load(context: Context): AppSettings {
         val d = context.appDataStore.data.first()
         val old = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         val map = Prayer.values().associateWith { p ->
             val key = p.name.lowercase()
-            val oldTime = old.getString("flutter.prayer_time_$key", null)
+            val oldTime = old.all["flutter.prayer_time_$key"]?.toString()
             val time = runCatching { LocalTime.parse(d[t(p)] ?: oldTime ?: p.default.toString()) }.getOrDefault(p.default)
-            val oldOffset = if (old.contains("flutter.prayer_offset_$key")) old.getInt("flutter.prayer_offset_$key", 5) else 5
-            Reminder(time, (d[o(p)] ?: oldOffset).coerceIn(0,120), d[e(p)] ?: old.getBoolean("flutter.prayer_reminder_enabled_$key", true))
+            val oldOffset = when (val value = old.all["flutter.prayer_offset_$key"]) {
+                is Number -> value.toInt()
+                is String -> value.toIntOrNull() ?: 5
+                else -> 5
+            }
+            Reminder(time, (d[o(p)] ?: oldOffset).coerceIn(0,120), d[e(p)] ?: legacyBoolean(old, "flutter.prayer_reminder_enabled_$key", true))
         }
-        return AppSettings(map, d[live] ?: old.getBoolean("flutter.live_notification", true), d[theme] ?: old.getString("flutter.theme_mode", "system")!!, d[format] ?: old.getString("flutter.time_format", "system")!!, (d[soundStyle] ?: old.getString("flutter.reminder_sound_style", "chime")!!).let { if (it in setOf("chime", "bell", "tone", "reminder")) it else "chime" }, d[soundLength] ?: old.getString("flutter.reminder_sound_length", "26")!!, d[district] ?: "Dhaka")
+        return AppSettings(map, d[live] ?: legacyBoolean(old, "flutter.live_notification", true), d[theme] ?: legacyString(old, "flutter.theme_mode", "system"), d[format] ?: legacyString(old, "flutter.time_format", "system"), (d[soundStyle] ?: legacyString(old, "flutter.reminder_sound_style", "chime")).let { if (it in setOf("chime", "bell", "tone", "reminder")) it else "chime" }, d[soundLength] ?: legacyString(old, "flutter.reminder_sound_length", "26"), d[district] ?: "Dhaka")
     }
     suspend fun save(context: Context, settings: AppSettings) {
         context.appDataStore.edit { p -> settings.reminders.forEach { (pr, r) -> p[t(pr)] = r.time.toString(); p[o(pr)] = r.offset; p[e(pr)] = r.enabled }; p[live]=settings.live; p[theme]=settings.theme; p[format]=settings.format; p[soundStyle]=settings.soundStyle; p[soundLength]=settings.soundLength; p[district]=settings.district }
