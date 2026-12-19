@@ -223,7 +223,7 @@ fun PrayerRow(context: Context, prayer: Prayer, settings: AppSettings, format: S
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(prayerIcon(prayer), prayer.title, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(8.dp).size(24.dp))
                 Column(Modifier.weight(1f)) { Text(prayer.title, fontWeight = FontWeight.Bold); Text(if (reminder.enabled) "${if (reminder.offset == 0) "At prayer time" else "${reminder.offset} min before"}" else "Reminder off", style = MaterialTheme.typography.bodySmall) }
-                TextButton(onClick = { TimePickerDialog(context, { _, h, m -> onSave(settings.copy(reminders = settings.reminders + (prayer to reminder.copy(time = LocalTime.of(h, m))))) }, reminder.time.hour, reminder.time.minute, format != "12").show() }) { Text(timeLabel(reminder.time, format), fontWeight = FontWeight.Bold) }
+                TextButton(onClick = { android.app.TimePickerDialog(context, android.app.TimePickerDialog.OnTimeSetListener { _, h, m -> onSave(settings.copy(reminders = settings.reminders + (prayer to reminder.copy(time = LocalTime.of(h, m))))) }, reminder.time.hour, reminder.time.minute, format != "12").show() }) { Text(timeLabel(reminder.time, format), fontWeight = FontWeight.Bold) }
                 Switch(checked = reminder.enabled, onCheckedChange = { onSave(settings.copy(reminders = settings.reminders + (prayer to reminder.copy(enabled = it)))) })
                 Icon(if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, "Expand reminder options")
             }
