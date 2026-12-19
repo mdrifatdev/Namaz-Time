@@ -171,11 +171,12 @@ fun NextPrayerCard(next: Waqt, diff: Duration, progress: Float, forbidden: Activ
     val shape = RoundedCornerShape(28.dp)
     val contentColor = if (red) MaterialTheme.colorScheme.onErrorContainer else Color.White
     Card(modifier = modifier.height(110.dp), shape = shape, colors = CardDefaults.cardColors(containerColor = if (red) MaterialTheme.colorScheme.errorContainer else Color.Transparent)) {
-        Box(Modifier.fillMaxSize().then(if (red) Modifier else Modifier.background(Brush.linearGradient(listOf(Color(0xFF087C6D), Color(0xFF75B63D), Color(0xFFC9A227))))).padding(horizontal = 20.dp, vertical = 14.dp)) {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(Modifier.fillMaxSize().then(if (red) Modifier else Modifier.background(Brush.linearGradient(listOf(Color(0xFF087C6D), Color(0xFF75B63D), Color(0xFFC9A227))))).padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("NEXT PRAYER", color = contentColor, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.2.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("NEXT  ·  ${next.prayer.title}  ·  ${timeLabel(next.start, format)}", color = contentColor, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    Text("in ${diff.toHours()}h ${diff.toMinutes() % 60}m", color = contentColor, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("${next.prayer.title} · ${timeLabel(next.start, format)}", color = contentColor, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Text("in ${diff.toHours()}h ${diff.toMinutes() % 60}m", color = contentColor, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                 }
                 LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, color = contentColor, trackColor = contentColor.copy(alpha = .22f), modifier = Modifier.fillMaxWidth().height(6.dp))
                 if (forbidden != null) Text("Forbidden time · ends ${timeLabel(forbidden.end, format)}", color = contentColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
@@ -229,10 +230,10 @@ fun ForbiddenTimesRow(times: List<ForbiddenTime>, format: String) {
     Card(onClick = { expanded = !expanded }, shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.ExpandMore, "Forbidden times", tint = MaterialTheme.colorScheme.error)
+                Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, "Forbidden times", tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.width(8.dp))
                 Text("Forbidden times", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text(if (expanded) "Hide" else "Show", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                Text(if (expanded) "Hide" else "▾", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
             }
             if (expanded) times.forEach { Text("${it.title}: ${timeLabel(it.time, format)}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 32.dp, top = 3.dp)) }
         }
