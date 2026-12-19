@@ -2,6 +2,7 @@ package com.mdrifatdev.namaztime
 
 import android.app.*
 import android.content.*
+import android.os.Build
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import com.batoulapps.adhan.*
@@ -18,6 +19,10 @@ data class AppSettings(val reminders: Map<Prayer, Reminder>, val live: Boolean =
 data class Waqt(val prayer: Prayer, val start: LocalTime, val end: LocalTime)
 data class ForbiddenTime(val title: String, val time: LocalTime)
 data class HijriDate(val day: Int, val month: Int, val year: Int, val monthName: String)
+
+fun defaultAppSettings(): AppSettings = AppSettings(
+    Prayer.values().associateWith { Reminder(it.default, 5, true) }
+)
 
 object SettingsStore {
     private fun t(p: Prayer) = stringPreferencesKey("time_${p.name.lowercase()}")
@@ -47,7 +52,8 @@ object SettingsStore {
             }
             Reminder(time, (d[o(p)] ?: oldOffset).coerceIn(0,120), d[e(p)] ?: legacyBoolean(old, "flutter.prayer_reminder_enabled_$key", true))
         }
-        return AppSettings(map, d[live] ?: legacyBoolean(old, "flutter.live_notification", true), d[theme] ?: legacyString(old, "flutter.theme_mode", "system"), d[format] ?: legacyString(old, "flutter.time_format", "system"), (d[soundStyle] ?: legacyString(old, "flutter.reminder_sound_style", "chime")).let { if (it in setOf("chime", "bell", "tone", "reminder")) it else "chime" }, d[soundLength] ?: legacyString(old, "flutter.reminder_sound_length", "26"), d[district] ?: "Dhaka")
+        val savedDistrict = d[district] ?: legacyString(old, "district", "Dhaka")
+        return AppSettings(map, d[live] ?: legacyBoolean(old, "flutter.live_notification", true), d[theme] ?: legacyString(old, "flutter.theme_mode", "system"), d[format] ?: legacyString(old, "flutter.time_format", "system"), (d[soundStyle] ?: legacyString(old, "flutter.reminder_sound_style", "chime")).let { if (it in setOf("chime", "bell", "tone", "reminder")) it else "chime" }, d[soundLength] ?: legacyString(old, "flutter.reminder_sound_length", "26"), savedDistrict.takeIf { it in Districts.all } ?: "Dhaka")
     }
 
     suspend fun save(context: Context, settings: AppSettings) {
@@ -101,6 +107,10 @@ object ReminderScheduler {
             var at=LocalDateTime.of(LocalDate.now(),r.time).minusMinutes(r.offset.toLong()); if (!at.isAfter(LocalDateTime.now())) at=at.plusDays(1)
             val trigger = at.atZone(ZoneId.systemDefault()).toEpochSecond() * 1000
             try {
+                if (Build.VERSION.SDK_INT >= 31 && !alarm.canScheduleExactAlarms()) {
+                    alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)
+                    return@forEach
+                }
                 alarm.setAlarmClock(AlarmManager.AlarmClockInfo(trigger, pi), pi)
             } catch (_: SecurityException) {
                 // Keep reminders working if exact-alarm access is revoked by the OS.

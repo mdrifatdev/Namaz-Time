@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Duration
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -40,7 +42,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
         setContent { NamazApp(this) }
     }
 }
@@ -52,11 +56,15 @@ fun NamazApp(context: Context) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     var showSettings by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val saveMutex = remember { Mutex() }
 
     LaunchedEffect(Unit) {
-        val loaded = SettingsStore.load(context)
+        val loaded = runCatching { SettingsStore.load(context) }.getOrElse { defaultAppSettings() }
         settings = loaded
         kotlinx.coroutines.withContext(Dispatchers.IO) { ReminderScheduler.reschedule(context, loaded) }
+    }
+    LaunchedEffect(settings?.live) {
+        if (settings?.live != true) return@LaunchedEffect
         while (true) {
             kotlinx.coroutines.delay(30_000)
             now = LocalDateTime.now()
@@ -64,19 +72,22 @@ fun NamazApp(context: Context) {
     }
     val s = settings ?: return
     val today = now.toLocalDate()
-    val waqt = remember(s.district, today) { calculateWaqt(s, today) }
-    val forbidden = remember(s.district, today) { calculateForbiddenTimes(s, today) }
+    val zoneId = java.time.ZoneId.systemDefault().id
+    val waqt = remember(s.district, today, zoneId) { calculateWaqt(s, today) }
+    val forbidden = remember(s.district, today, zoneId) { calculateForbiddenTimes(s, today) }
     val save: (AppSettings) -> Unit = { updated ->
         settings = updated
         scope.launch(Dispatchers.IO) {
-            SettingsStore.save(context, updated)
-            ReminderScheduler.reschedule(context, updated)
+            saveMutex.withLock {
+                SettingsStore.save(context, updated)
+                ReminderScheduler.reschedule(context, updated)
+            }
         }
     }
 
     NamazTheme(s.theme) {
         if (showSettings) SettingsSheet(context, s, onDismiss = { showSettings = false }, onSave = save)
-        val current = waqt.firstOrNull { !now.toLocalTime().isBefore(it.start) && now.toLocalTime().isBefore(it.end) }
+        val current = waqt.firstOrNull { isWaqtActive(it, now.toLocalTime()) }
         val next = waqt.firstOrNull { it.start.isAfter(now.toLocalTime()) } ?: waqt.first()
         val nextStart = if (next.start.isAfter(now.toLocalTime())) next.start else next.start.plusHours(24)
         val diff = Duration.between(now.toLocalTime(), nextStart)
@@ -158,7 +169,7 @@ fun NamazTheme(mode: String, content: @Composable () -> Unit) {
     ) else lightColorScheme(
         primary = Color(0xFF2FBFA5), secondary = Color(0xFFC9A227), surface = Color(0xFFFFFBF5), surfaceContainer = Color(0xFFF1EEE6)
     )
-    val scheme = if (Build.VERSION.SDK_INT >= 31) {
+    val scheme = if (mode == "system" && Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(androidx.compose.ui.platform.LocalContext.current) else dynamicLightColorScheme(androidx.compose.ui.platform.LocalContext.current)
     } else fallback
     MaterialTheme(colorScheme = scheme, typography = Typography(), content = content)
@@ -202,7 +213,7 @@ private fun prayerIcon(prayer: Prayer): ImageVector = when (prayer) {
 @Composable
 fun WaqtRow(w: Waqt, format: String, current: Prayer?, now: LocalTime) {
     val active = current == w.prayer
-    val passed = !now.isBefore(w.end)
+    val passed = isWaqtPassed(w, now)
     val container = when { active -> MaterialTheme.colorScheme.primaryContainer; passed -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = .58f); else -> MaterialTheme.colorScheme.surfaceContainerLow }
     Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = container), border = if (active) androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
         Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -275,7 +286,7 @@ fun LiveNotificationCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
         Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Default.Notifications, "Live notification")
             Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) { Text("Live notification", fontWeight = FontWeight.Bold); Text("Show the next prayer countdown") }
+            Column(Modifier.weight(1f)) { Text("Live countdown refresh", fontWeight = FontWeight.Bold); Text("Keep prayer times updated while the app is open") }
             Switch(enabled, onChange)
         }
     }
@@ -287,6 +298,8 @@ fun LiveNotificationCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
 @Composable
 fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit, onSave: (AppSettings) -> Unit) {
     val soundOptions = listOf("chime" to "Chime", "bell" to "Bell", "tone" to "Tone", "reminder" to "Long reminder")
+    var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+    DisposableEffect(Unit) { onDispose { previewPlayer?.release(); previewPlayer = null } }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -302,13 +315,16 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
                 Box { OutlinedButton(onClick = { districtMenu = true }, modifier = Modifier.fillMaxWidth()) { Text(settings.district, modifier = Modifier.weight(1f)); Icon(Icons.Default.ExpandMore, "Choose district") }; DropdownMenu(districtMenu, { districtMenu = false }) { Districts.all.keys.sorted().forEach { district -> DropdownMenuItem(text = { Text(district) }, onClick = { districtMenu = false; onSave(settings.copy(district = district)) }) } } }
             }
             SettingsGroup("Notifications") {
-                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Live notification", fontWeight = FontWeight.SemiBold); Text("Keep the next-prayer countdown visible", style = MaterialTheme.typography.bodySmall) }; Switch(settings.live, { onSave(settings.copy(live = it)) }) }
+                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Live countdown refresh", fontWeight = FontWeight.SemiBold); Text("Update the countdown while the app is open", style = MaterialTheme.typography.bodySmall) }; Switch(settings.live, { onSave(settings.copy(live = it)) }) }
                 Text("Sound", fontWeight = FontWeight.SemiBold)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     soundOptions.forEach { (key, label) ->
                         FilterChip(settings.soundStyle == key, {
                             onSave(settings.copy(soundStyle = key))
-                            previewSound(context, key)
+                            previewPlayer?.release()
+                            previewPlayer = MediaPlayer.create(context, previewSoundResource(key))
+                            previewPlayer?.setOnCompletionListener { it.release(); previewPlayer = null }
+                            previewPlayer?.start()
                         }, label = { Text(label) })
                     }
                 }
@@ -330,15 +346,35 @@ private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> 
     }
 }
 
-private fun previewSound(context: Context, style: String) {
-    val resource = when (style) { "bell" -> R.raw.prayer_bell_26; "tone" -> R.raw.prayer_tone_26; "reminder" -> R.raw.prayer_reminder_long; else -> R.raw.prayer_bell_15 }
-    MediaPlayer.create(context, resource)?.apply { setOnCompletionListener { it.release() }; start() }
+private fun previewSoundResource(style: String): Int = when (style) {
+    "bell" -> R.raw.prayer_bell_26
+    "tone" -> R.raw.prayer_tone_26
+    "reminder" -> R.raw.prayer_reminder_long
+    else -> R.raw.prayer_bell_15
 }
 
 private fun progressBetween(start: LocalTime, end: LocalTime, now: LocalTime): Float {
-    val total = Duration.between(start, end).toMinutes().coerceAtLeast(1)
-    val elapsed = Duration.between(start, now).toMinutes().coerceIn(0, total)
+    val total = cyclicMinutes(start, end).coerceAtLeast(1)
+    val elapsed = cyclicMinutes(start, now).coerceIn(0, total)
     return elapsed.toFloat() / total.toFloat()
+}
+
+private fun cyclicMinutes(start: LocalTime, end: LocalTime): Long {
+    var minutes = Duration.between(start, end).toMinutes()
+    if (minutes < 0) minutes += 24 * 60
+    return minutes
+}
+
+private fun isWaqtActive(waqt: Waqt, now: LocalTime): Boolean {
+    return if (waqt.end.isAfter(waqt.start)) {
+        !now.isBefore(waqt.start) && now.isBefore(waqt.end)
+    } else {
+        !now.isBefore(waqt.start) || now.isBefore(waqt.end)
+    }
+}
+
+private fun isWaqtPassed(waqt: Waqt, now: LocalTime): Boolean {
+    return if (waqt.end.isAfter(waqt.start)) now >= waqt.end else now >= waqt.end && now < waqt.start
 }
 
 private fun timeLabel(time: LocalTime, format: String): String = if (format == "12") time.format(DateTimeFormatter.ofPattern("h:mm a")) else time.format(DateTimeFormatter.ofPattern("HH:mm"))
