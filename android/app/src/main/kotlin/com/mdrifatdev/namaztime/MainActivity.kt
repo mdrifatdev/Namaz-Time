@@ -226,7 +226,12 @@ fun CurrentPrayerCard(current: Waqt?, reminder: Reminder?, format: String, now: 
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
-            if (current != null) Text(timeLabel(current.start, format), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Top))
+            if (current != null) Text(
+                timeLabel(if (reminder?.enabled == true) reminder.time else current.start, format),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.Top)
+            )
         }
     }
 }
