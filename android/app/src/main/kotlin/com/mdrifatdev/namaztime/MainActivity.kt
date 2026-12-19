@@ -1,12 +1,16 @@
 package com.mdrifatdev.namaztime
 
 import android.Manifest
+import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
 import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -16,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -26,6 +31,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -63,7 +69,10 @@ fun NamazApp(context: Context) {
     LaunchedEffect(Unit) {
         val loaded = runCatching { SettingsStore.load(context) }.getOrElse { defaultAppSettings() }
         settings = loaded
-        kotlinx.coroutines.withContext(Dispatchers.IO) { ReminderScheduler.reschedule(context, loaded) }
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            ReminderScheduler.reschedule(context, loaded)
+            SilentScheduler.reschedule(context, loaded)
+        }
     }
     LaunchedEffect(settings?.live) {
         if (settings?.live != true) return@LaunchedEffect
@@ -84,6 +93,7 @@ fun NamazApp(context: Context) {
             saveMutex.withLock {
                 SettingsStore.save(context, updated)
                 ReminderScheduler.reschedule(context, updated)
+                SilentScheduler.reschedule(context, updated)
             }
         }
     }
@@ -224,6 +234,10 @@ fun WaqtReminderRow(w: Waqt, reminder: Reminder, format: String, current: Prayer
                 )
             }
             Icon(if (reminder.enabled) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff, "Reminder settings", tint = if (reminder.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f))
+            if (reminder.silentEnabled) {
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Default.VolumeOff, "Silent mode enabled", tint = MaterialTheme.colorScheme.error)
+            }
             Spacer(Modifier.width(6.dp))
             Icon(Icons.Default.ChevronRight, "Edit reminder", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
         }
@@ -264,6 +278,23 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
     var enabled by remember { mutableStateOf(reminder.enabled) }
     var time by remember { mutableStateOf(reminder.time) }
     var offset by remember { mutableStateOf(reminder.offset) }
+    var silentEnabled by remember { mutableStateOf(reminder.silentEnabled) }
+    val durationOptions = listOf(5, 10, 15, 20)
+    var selectedDuration by remember { mutableStateOf(reminder.silentMinutes.takeIf { it in durationOptions } ?: 10) }
+    var useCustomDuration by remember { mutableStateOf(reminder.silentMinutes !in durationOptions) }
+    var customDuration by remember { mutableStateOf(reminder.silentMinutes.toString()) }
+    var needsDndAccess by remember { mutableStateOf(false) }
+    val dndSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        silentEnabled = manager.isNotificationPolicyAccessGranted
+        needsDndAccess = !silentEnabled
+    }
+    val customMinutes = customDuration.toIntOrNull()
+    val silentMinutes: Int? = when {
+        useCustomDuration -> customMinutes
+        else -> selectedDuration
+    }
+    val durationIsValid = !useCustomDuration || customMinutes != null && customMinutes in 1..SilentScheduler.MAX_DURATION_MINUTES
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("${prayer.title} reminder", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -272,9 +303,83 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
             OutlinedButton(onClick = { android.app.TimePickerDialog(context, android.app.TimePickerDialog.OnTimeSetListener { _, h, m -> time = LocalTime.of(h, m) }, time.hour, time.minute, format != "12").show() }, modifier = Modifier.fillMaxWidth()) { Text(timeLabel(time, format)) }
             Text("Notify before", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(5, 10, 15, 30).forEach { value -> FilterChip(offset == value, { offset = value }, label = { Text("$value min") }) } }
+            HorizontalDivider()
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Silent during prayer", fontWeight = FontWeight.SemiBold)
+                    Text("Temporarily limit interruptions", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(
+                    checked = silentEnabled,
+                    onCheckedChange = { checked ->
+                        if (!checked) {
+                            silentEnabled = false
+                            needsDndAccess = false
+                        } else {
+                            val manager = context.getSystemService(NotificationManager::class.java)
+                            if (manager.isNotificationPolicyAccessGranted) {
+                                silentEnabled = true
+                                needsDndAccess = false
+                            } else {
+                                needsDndAccess = true
+                                dndSettingsLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                            }
+                        }
+                    }
+                )
+            }
+            if (needsDndAccess) {
+                Text("Allow Do Not Disturb access in Settings, then turn this on again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            }
+            Text("Silent duration", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                durationOptions.forEach { value ->
+                    FilterChip(
+                        selected = !useCustomDuration && silentMinutes == value,
+                        onClick = { selectedDuration = value; useCustomDuration = false; customDuration = value.toString() },
+                        label = { Text("$value min") }
+                    )
+                }
+                FilterChip(
+                    selected = useCustomDuration,
+                    onClick = { useCustomDuration = true },
+                    label = { Text("Custom") }
+                )
+            }
+            if (useCustomDuration) {
+                OutlinedTextField(
+                    value = customDuration,
+                    onValueChange = { value -> if (value.length <= 3 && value.all(Char::isDigit)) customDuration = value },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Duration in minutes (1–${SilentScheduler.MAX_DURATION_MINUTES})") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = !durationIsValid
+                )
+            }
+            if (durationIsValid && silentMinutes != null) {
+                Text(
+                    "${timeLabel(time, format)} → ${timeLabel(time.plusMinutes(silentMinutes.toLong()), format)} silent",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = { time = prayer.default; offset = 5; enabled = true }, modifier = Modifier.weight(1f)) { Text("Reset to default") }
-                Button(onClick = { onSave(Reminder(time, offset, enabled)) }, modifier = Modifier.weight(1f)) { Text("Save") }
+                OutlinedButton(onClick = {
+                    time = prayer.default
+                    offset = 5
+                    enabled = true
+                    silentEnabled = false
+                    selectedDuration = 10
+                    useCustomDuration = false
+                    customDuration = "10"
+                    needsDndAccess = false
+                }, modifier = Modifier.weight(1f)) { Text("Reset to default") }
+                Button(
+                    onClick = { onSave(Reminder(time, offset, enabled, silentEnabled, silentMinutes ?: 10)) },
+                    enabled = durationIsValid,
+                    modifier = Modifier.weight(1f)
+                ) { Text("Save") }
             }
         }
     }

@@ -70,6 +70,7 @@ class ReminderReceiver : BroadcastReceiver() {
                     // Notification failure must not prevent the next alarm from being scheduled.
                 } finally {
                     ReminderScheduler.reschedule(context, settings)
+                    SilentScheduler.reschedule(context, settings)
                 }
             } finally {
                 pending.finish()
@@ -82,8 +83,34 @@ class SystemChangeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
-            try { ReminderScheduler.reschedule(context, SettingsStore.load(context)) }
+            try {
+                val settings = SettingsStore.load(context)
+                ReminderScheduler.reschedule(context, settings)
+                SilentScheduler.reschedule(context, settings)
+            }
             finally { pending.finish() }
+        }
+    }
+}
+
+class SilentReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val prayer = intent.getStringExtra("prayer") ?: return
+        val action = intent.action ?: return
+        if (action != SilentScheduler.ACTION_ON && action != SilentScheduler.ACTION_OFF) return
+
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                if (action == SilentScheduler.ACTION_ON) {
+                    SilentModeController.start(context, prayer)
+                } else {
+                    SilentModeController.end(context, prayer)
+                }
+                SilentScheduler.reschedule(context, SettingsStore.load(context))
+            } finally {
+                pending.finish()
+            }
         }
     }
 }
