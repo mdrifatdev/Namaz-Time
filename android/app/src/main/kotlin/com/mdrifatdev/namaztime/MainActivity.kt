@@ -90,9 +90,8 @@ fun NamazApp(context: Context) {
 
     NamazTheme(s.theme) {
         val current = waqt.firstOrNull { isWaqtActive(it, now.toLocalTime()) }
-        val next = waqt.firstOrNull { it.start.isAfter(now.toLocalTime()) } ?: waqt.first()
-        val nextStart = if (next.start.isAfter(now.toLocalTime())) next.start else next.start.plusHours(24)
-        val diff = Duration.between(now.toLocalTime(), nextStart)
+        val nextPrayer = nextPrayer(waqt, now)
+        val diff = Duration.between(now, nextPrayer.start)
         val progress = current?.let { progressBetween(it.start, it.end, now.toLocalTime()) } ?: 0f
         val currentReminder = current?.let { s.reminders[it.prayer] }
         val forbidden = forbiddenStatus(forbiddenTimes, now.toLocalTime())
@@ -122,8 +121,8 @@ fun NamazApp(context: Context) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
             ) {
-                item { CurrentPrayerCard(current, currentReminder, s.format, now.toLocalTime(), progress, Modifier.fillMaxWidth()) }
-                item { NextPrayerCard(next, diff, progress, forbidden, s.format, Modifier.fillMaxWidth()) }
+                item { CurrentPrayerCard(current, currentReminder, s.format, now, progress, Modifier.fillMaxWidth()) }
+                item { NextPrayerCard(nextPrayer.waqt, diff, progress, forbidden, s.format, Modifier.fillMaxWidth()) }
                 item { SectionTitle("Today’s Waqt") }
                 items(waqt) { w -> WaqtReminderRow(w, s.reminders[w.prayer] ?: Reminder(w.prayer.default, 5, true), s.format, current?.prayer, now.toLocalTime(), onClick = { selectedPrayer = w.prayer }) }
                 item { HijriCard(today) }
@@ -149,7 +148,7 @@ fun NamazTheme(mode: String, content: @Composable () -> Unit) {
 @Composable fun SectionTitle(text: String) { Text(text, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp)) }
 
 @Composable
-fun CurrentPrayerCard(current: Waqt?, reminder: Reminder?, format: String, now: LocalTime, progress: Float, modifier: Modifier) {
+fun CurrentPrayerCard(current: Waqt?, reminder: Reminder?, format: String, now: LocalDateTime, progress: Float, modifier: Modifier) {
     Card(modifier = modifier, shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (current == null) Icons.Default.Schedule else prayerIcon(current.prayer), "Current prayer", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
@@ -158,20 +157,21 @@ fun CurrentPrayerCard(current: Waqt?, reminder: Reminder?, format: String, now: 
                 Text("NOW PRAYER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.5.sp)
                 Text(current?.prayer?.title ?: "No active waqt", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 val activeReminder = reminder?.takeIf { it.enabled }
-                val reminderSent = current != null && activeReminder?.time?.isBefore(now) == true
+                val scheduledReminder = activeReminder?.let { scheduledReminderTime(now, it, current?.prayer) }
+                val reminderSent = current != null && scheduledReminder?.let { !it.isAfter(now) } == true
                 LinearProgressIndicator(progress = { if (reminderSent) 1f else progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(7.dp), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .18f))
                 Text(
                     when {
                         current == null -> "Waiting for the next waqt"
                         activeReminder == null -> "Reminder off"
-                        else -> reminderStatus(now, activeReminder.time)
+                        else -> reminderStatus(now, scheduledReminder!!)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
                 if (current != null) Text("Ends ${timeLabel(current.end, format)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
-            if (current != null) Text(timeLabel(reminder?.takeIf { it.enabled }?.time ?: current.start, format), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Top))
+            if (current != null) Text(timeLabel(current.end, format), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Top))
         }
     }
 }
@@ -344,8 +344,8 @@ private fun forbiddenStatus(times: List<ForbiddenTime>, now: LocalTime): ActiveF
 }
 
 private fun progressBetween(start: LocalTime, end: LocalTime, now: LocalTime): Float { val total = cyclicMinutes(start, end).coerceAtLeast(1); val elapsed = cyclicMinutes(start, now).coerceIn(0, total); return elapsed.toFloat() / total.toFloat() }
-private fun reminderStatus(now: LocalTime, reminder: LocalTime): String {
-    if (reminder.isBefore(now)) return "Reminder sent"
+private fun reminderStatus(now: LocalDateTime, reminder: LocalDateTime): String {
+    if (!reminder.isAfter(now)) return "Reminder sent"
     val seconds = Duration.between(now, reminder).seconds
     return if (seconds < 60) "Reminder now" else "Reminder in ${(seconds + 59) / 60} min"
 }
@@ -357,5 +357,24 @@ private fun formatCountdown(duration: Duration): String {
 }
 private fun cyclicMinutes(start: LocalTime, end: LocalTime): Long { var minutes = Duration.between(start, end).toMinutes(); if (minutes < 0) minutes += 24 * 60; return minutes }
 private fun isWaqtActive(waqt: Waqt, now: LocalTime): Boolean = if (waqt.end.isAfter(waqt.start)) !now.isBefore(waqt.start) && now.isBefore(waqt.end) else !now.isBefore(waqt.start) || now.isBefore(waqt.end)
-private fun isWaqtPassed(waqt: Waqt, now: LocalTime): Boolean = waqt.end.isAfter(waqt.start) && !now.isBefore(waqt.end)
+private fun isWaqtPassed(waqt: Waqt, now: LocalTime): Boolean =
+    if (waqt.end.isAfter(waqt.start)) now >= waqt.end
+    else now >= waqt.end && now.isBefore(waqt.start)
+
+private data class NextPrayer(val waqt: Waqt, val start: LocalDateTime)
+
+private fun nextPrayer(waqt: List<Waqt>, now: LocalDateTime): NextPrayer {
+    waqt.forEach { item ->
+        val startToday = LocalDateTime.of(now.toLocalDate(), item.start)
+        if (startToday.isAfter(now)) return NextPrayer(item, startToday)
+    }
+    val first = waqt.first()
+    return NextPrayer(first, LocalDateTime.of(now.toLocalDate().plusDays(1), first.start))
+}
+
+private fun scheduledReminderTime(now: LocalDateTime, reminder: Reminder, prayer: Prayer?): LocalDateTime {
+    var scheduled = LocalDateTime.of(now.toLocalDate(), reminder.time).minusMinutes(reminder.offset.toLong())
+    if (prayer == Prayer.Isha && scheduled.isAfter(now)) scheduled = scheduled.minusDays(1)
+    return scheduled
+}
 private fun timeLabel(time: LocalTime, format: String): String = if (format == "12") time.format(DateTimeFormatter.ofPattern("h:mm a")) else time.format(DateTimeFormatter.ofPattern("HH:mm"))
