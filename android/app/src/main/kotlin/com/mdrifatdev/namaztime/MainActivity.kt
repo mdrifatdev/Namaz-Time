@@ -425,7 +425,7 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
     var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     DisposableEffect(Unit) { onDispose { previewPlayer?.release(); previewPlayer = null } }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 16.dp, horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             SettingsGroup("Appearance") {
                 Text("Theme", fontWeight = FontWeight.SemiBold)
