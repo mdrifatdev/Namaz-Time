@@ -8,7 +8,6 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,6 +15,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -86,6 +87,7 @@ fun NamazApp(context: Context) {
 
     val s = settings ?: return
     val today = now.toLocalDate()
+    val hijri = approximateHijri(today)
     val zoneId = java.time.ZoneId.systemDefault().id
     val waqt = remember(s.district, today, zoneId) { calculateWaqt(s, today) }
     val forbiddenTimes = remember(s.district, today, zoneId) { calculateForbiddenTimes(s, today) }
@@ -124,7 +126,7 @@ fun NamazApp(context: Context) {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Column { Text("Namaz Time", fontWeight = FontWeight.Bold); Text(s.district, style = MaterialTheme.typography.labelSmall) } },
+                    title = { Column { Text("Namaz Time", fontWeight = FontWeight.Bold); Text("${s.district} · ${hijri.day} ${hijri.monthName} ${hijri.year}", style = MaterialTheme.typography.labelSmall) } },
                     actions = { IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, "Open settings") } }
                 )
             }
@@ -138,9 +140,7 @@ fun NamazApp(context: Context) {
                 item { NextPrayerCard(nextPrayer.waqt, diff, nextProgress, forbidden, s.format, Modifier.fillMaxWidth()) }
                 item { SectionTitle("Today’s Waqt") }
                 items(waqt) { w -> WaqtReminderRow(w, s.reminders[w.prayer] ?: Reminder(w.prayer.default, 5, true), s.format, current?.prayer, now.toLocalTime(), onClick = { selectedPrayer = w.prayer }) }
-                item { HijriCard(today) }
                 item { ForbiddenTimesRow(forbiddenTimes, s.format) }
-                item { LiveNotificationCard(s.live) { save(s.copy(live = it)) } }
                 item { FooterNote() }
             }
         }
@@ -162,27 +162,30 @@ fun NamazTheme(mode: String, content: @Composable () -> Unit) {
 
 @Composable
 fun CurrentPrayerCard(current: Waqt?, reminder: Reminder?, format: String, now: LocalDateTime, progress: Float, modifier: Modifier) {
-    Card(modifier = modifier, shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+    Card(modifier = modifier.then(if (current == null) Modifier.height(88.dp) else Modifier), shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         val activeReminder = reminder?.takeIf { it.enabled }
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (current == null) Icons.Default.Schedule else prayerIcon(current.prayer), "Current prayer", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("NOW PRAYER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.5.sp)
-                Text(current?.prayer?.title ?: "No active waqt", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                val scheduledReminder = activeReminder?.let { scheduledReminderTime(now, it, current?.prayer) }
-                val reminderSent = current != null && scheduledReminder?.let { !it.isAfter(now) } == true
-                LinearProgressIndicator(progress = { if (reminderSent) 1f else progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(7.dp), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .18f))
-                Text(
-                    when {
-                        current == null -> "Waiting for the next waqt"
-                        activeReminder == null -> "Reminder off"
-                        else -> reminderStatus(now, scheduledReminder!!)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-                if (current != null) Text("Ends ${timeLabel(current.end, format)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                Text(current?.prayer?.title ?: "Between prayers", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                if (current == null) {
+                    Text("Next prayer is shown below", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                } else {
+                    val scheduledReminder = activeReminder?.let { scheduledReminderTime(now, it, current.prayer) }
+                    val reminderSent = scheduledReminder?.let { !it.isAfter(now) } == true
+                    LinearProgressIndicator(progress = { if (reminderSent) 1f else progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(7.dp), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .18f))
+                    Text(
+                        when {
+                            activeReminder == null -> "Reminder off"
+                            else -> reminderStatus(now, scheduledReminder!!)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text("Ends ${timeLabel(current.end, format)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                }
             }
             if (current != null) Text(timeLabel(activeReminder?.time ?: current.start, format), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Top))
         }
@@ -196,6 +199,7 @@ fun NextPrayerCard(next: Waqt, diff: Duration, progress: Float, forbidden: Activ
     val contentColor = if (red) MaterialTheme.colorScheme.onErrorContainer else Color.White
     Card(modifier = modifier.height(110.dp), shape = shape, colors = CardDefaults.cardColors(containerColor = if (red) MaterialTheme.colorScheme.errorContainer else Color.Transparent)) {
         Box(Modifier.fillMaxSize().then(if (red) Modifier else Modifier.background(Brush.linearGradient(listOf(Color(0xFF087C6D), Color(0xFF477A32), Color(0xFF725800))))).padding(horizontal = 20.dp, vertical = 12.dp)) {
+            Icon(prayerIcon(next.prayer), "Next prayer", tint = contentColor, modifier = Modifier.align(Alignment.CenterStart).size(30.dp))
             Column(Modifier.fillMaxSize().padding(start = 48.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("NEXT PRAYER", color = contentColor, style = MaterialTheme.typography.labelSmall, letterSpacing = 1.2.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -267,7 +271,6 @@ fun ForbiddenTimesRow(times: List<ForbiddenTime>, format: String) {
                 Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, "Forbidden times", tint = MaterialTheme.colorScheme.error)
                 Spacer(Modifier.width(8.dp))
                 Text("Forbidden times", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text(if (expanded) "Hide" else "▾", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
             }
             if (expanded) times.forEach { Text("${it.title}: ${timeLabel(it.time, format)}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 32.dp, top = 3.dp)) }
         }
@@ -415,14 +418,14 @@ fun LiveNotificationCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
 
 @Composable fun FooterNote() { Text("Tap a waqt row to edit its reminder.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp)) }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit, onSave: (AppSettings) -> Unit) {
     val soundOptions = listOf("chime" to "Chime", "bell" to "Bell", "tone" to "Tone", "reminder" to "Long reminder")
     var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     DisposableEffect(Unit) { onDispose { previewPlayer?.release(); previewPlayer = null } }
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(top = 16.dp, horizontal = 16.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             SettingsGroup("Appearance") {
                 Text("Theme", fontWeight = FontWeight.SemiBold)
@@ -438,26 +441,14 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
             SettingsGroup("Notifications") {
                 Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Live countdown refresh", fontWeight = FontWeight.SemiBold); Text("Update while the app is open", style = MaterialTheme.typography.bodySmall) }; Switch(settings.live, { onSave(settings.copy(live = it)) }) }
                 Text("Sound", fontWeight = FontWeight.SemiBold)
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { soundOptions.forEach { (key, label) -> FilterChip(settings.soundStyle == key, { onSave(settings.copy(soundStyle = key)); previewPlayer?.release(); previewPlayer = MediaPlayer.create(context, previewSoundResource(key)); previewPlayer?.setOnCompletionListener { it.release(); previewPlayer = null }; previewPlayer?.start() }, label = { Text(label) }) } }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { soundOptions.forEach { (key, label) -> FilterChip(settings.soundStyle == key, { onSave(settings.copy(soundStyle = key)); previewPlayer?.release(); previewPlayer = MediaPlayer.create(context, previewSoundResource(key)); previewPlayer?.setOnCompletionListener { it.release(); previewPlayer = null }; previewPlayer?.start() }, label = { Text(label) }) } }
                 Text("Tap a sound to preview it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             SettingsGroup("Permissions") {
                 PermissionStatusRow(
-                    title = "Notifications",
-                    enabled = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED,
-                    actionLabel = "Open notification settings",
-                    onClick = { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
-                )
-                PermissionStatusRow(
-                    title = "Exact alarms",
-                    enabled = Build.VERSION.SDK_INT < 31 || context.getSystemService(android.app.AlarmManager::class.java).canScheduleExactAlarms(),
-                    actionLabel = "Open alarm settings",
-                    onClick = { if (Build.VERSION.SDK_INT >= 31) context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))) }
-                )
-                PermissionStatusRow(
                     title = "Do Not Disturb access",
                     enabled = context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted,
-                    actionLabel = "Open DND settings",
+                    actionLabel = "Grant",
                     onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
                 )
             }
@@ -479,7 +470,16 @@ private fun PermissionStatusRow(title: String, enabled: Boolean, actionLabel: St
     Row(verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.SemiBold)
-            Text(if (enabled) "Enabled" else "Disabled", color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (enabled) Icons.Default.CheckCircle else Icons.Default.Error,
+                    contentDescription = null,
+                    tint = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(if (enabled) "Granted" else "Disabled", color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            }
         }
         if (!enabled) OutlinedButton(onClick = onClick) { Text(actionLabel) }
     }
@@ -521,7 +521,7 @@ private fun cyclicMinutes(start: LocalTime, end: LocalTime): Long { var minutes 
 private fun isWaqtActive(waqt: Waqt, now: LocalTime): Boolean = if (waqt.end.isAfter(waqt.start)) !now.isBefore(waqt.start) && now.isBefore(waqt.end) else !now.isBefore(waqt.start) || now.isBefore(waqt.end)
 private fun isWaqtPassed(waqt: Waqt, now: LocalTime): Boolean =
     if (waqt.end.isAfter(waqt.start)) now >= waqt.end
-    else now >= waqt.end && now.isBefore(waqt.start)
+    else false
 
 private data class NextPrayer(val waqt: Waqt, val start: LocalDateTime)
 
