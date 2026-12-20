@@ -19,8 +19,8 @@ android {
         applicationId = "com.mdrifatdev.namaztime"
         minSdk = 26
         targetSdk = 36
-        versionCode = 30
-        versionName = "2.2.3"
+        versionCode = 31
+        versionName = "2.2.4"
     }
     signingConfigs {
         create("release") {
