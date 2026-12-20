@@ -178,7 +178,11 @@ object SilentModeController {
 
     fun end(context: Context, prayer: String) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        if (!manager.isNotificationPolicyAccessGranted) return
+        if (!manager.isNotificationPolicyAccessGranted) {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .remove(ACTIVE_PRAYERS).remove(PREVIOUS_FILTER).apply()
+            return
+        }
 
         synchronized(lock) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -213,6 +217,7 @@ object SilentScheduler {
         synchronized(lock) {
             val alarm = context.getSystemService(AlarmManager::class.java)
             val now = LocalDateTime.now()
+            val waqtByPrayer = calculateWaqt(settings, now.toLocalDate()).associateBy { it.prayer }
             Prayer.values().forEach { prayer ->
                 val reminder = settings.reminders.getValue(prayer)
                 val startPending = pendingIntent(context, prayer, ACTION_ON)
@@ -225,7 +230,8 @@ object SilentScheduler {
                     return@forEach
                 }
 
-                val startToday = LocalDateTime.of(now.toLocalDate(), reminder.time)
+                val waqtStart = waqtByPrayer[prayer]?.start ?: reminder.time
+                val startToday = LocalDateTime.of(now.toLocalDate(), waqtStart)
                 val endToday = startToday.plusMinutes(reminder.silentMinutes.toLong())
                 when {
                     now.isBefore(startToday) -> {
@@ -252,6 +258,10 @@ object SilentScheduler {
     private fun schedule(alarm: AlarmManager, pending: PendingIntent, time: LocalDateTime) {
         val triggerAt = time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
         try {
+            if (Build.VERSION.SDK_INT >= 31 && !alarm.canScheduleExactAlarms()) {
+                alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
+                return
+            }
             alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
         } catch (error: SecurityException) {
             android.util.Log.w("SilentMode", "Exact silent-mode alarm unavailable; using an inexact alarm", error)

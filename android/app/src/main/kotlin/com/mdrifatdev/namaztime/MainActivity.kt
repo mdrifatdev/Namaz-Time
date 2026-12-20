@@ -8,6 +8,7 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -103,7 +104,8 @@ fun NamazApp(context: Context) {
         val current = waqt.firstOrNull { isWaqtActive(it, now.toLocalTime()) }
         val nextPrayer = nextPrayer(waqt, now)
         val diff = Duration.between(now, nextPrayer.start)
-        val progress = current?.let { progressBetween(it.start, it.end, now.toLocalTime()) } ?: 0f
+        val currentProgress = current?.let { progressBetween(it.start, it.end, now.toLocalTime()) } ?: 0f
+        val nextProgress = progressToNextPrayer(waqt, nextPrayer, now)
         val currentReminder = current?.let { s.reminders[it.prayer] }
         val forbidden = forbiddenStatus(forbiddenTimes, now.toLocalTime())
 
@@ -132,8 +134,8 @@ fun NamazApp(context: Context) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
             ) {
-                item { CurrentPrayerCard(current, currentReminder, s.format, now, progress, Modifier.fillMaxWidth()) }
-                item { NextPrayerCard(nextPrayer.waqt, diff, progress, forbidden, s.format, Modifier.fillMaxWidth()) }
+                item { CurrentPrayerCard(current, currentReminder, s.format, now, currentProgress, Modifier.fillMaxWidth()) }
+                item { NextPrayerCard(nextPrayer.waqt, diff, nextProgress, forbidden, s.format, Modifier.fillMaxWidth()) }
                 item { SectionTitle("Today’s Waqt") }
                 items(waqt) { w -> WaqtReminderRow(w, s.reminders[w.prayer] ?: Reminder(w.prayer.default, 5, true), s.format, current?.prayer, now.toLocalTime(), onClick = { selectedPrayer = w.prayer }) }
                 item { HijriCard(today) }
@@ -182,7 +184,7 @@ fun CurrentPrayerCard(current: Waqt?, reminder: Reminder?, format: String, now: 
                 )
                 if (current != null) Text("Ends ${timeLabel(current.end, format)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
             }
-            if (current != null) Text(timeLabel(current.end, format), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Top))
+            if (current != null) Text(timeLabel(activeReminder?.time ?: current.start, format), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.Top))
         }
     }
 }
@@ -200,7 +202,6 @@ fun NextPrayerCard(next: Waqt, diff: Duration, progress: Float, forbidden: Activ
                     Text("${next.prayer.title} · ${timeLabel(next.start, format)}", color = contentColor, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     Text(formatCountdown(diff), color = contentColor, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                 }
-                Text("${next.prayer.title} starts ${formatCountdown(diff)}", color = contentColor, style = MaterialTheme.typography.labelSmall)
                 LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, color = contentColor, trackColor = contentColor.copy(alpha = .22f), modifier = Modifier.fillMaxWidth().height(6.dp))
                 if (forbidden != null) Text("Forbidden time · ends ${timeLabel(forbidden.end, format)}", color = contentColor, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             }
@@ -317,7 +318,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Silent during prayer", fontWeight = FontWeight.SemiBold)
+                    Text("Do Not Disturb during prayer", fontWeight = FontWeight.SemiBold)
                     Text("Temporarily limit interruptions", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
@@ -440,6 +441,26 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { soundOptions.forEach { (key, label) -> FilterChip(settings.soundStyle == key, { onSave(settings.copy(soundStyle = key)); previewPlayer?.release(); previewPlayer = MediaPlayer.create(context, previewSoundResource(key)); previewPlayer?.setOnCompletionListener { it.release(); previewPlayer = null }; previewPlayer?.start() }, label = { Text(label) }) } }
                 Text("Tap a sound to preview it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            SettingsGroup("Permissions") {
+                PermissionStatusRow(
+                    title = "Notifications",
+                    enabled = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED,
+                    actionLabel = "Open notification settings",
+                    onClick = { context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }
+                )
+                PermissionStatusRow(
+                    title = "Exact alarms",
+                    enabled = Build.VERSION.SDK_INT < 31 || context.getSystemService(android.app.AlarmManager::class.java).canScheduleExactAlarms(),
+                    actionLabel = "Open alarm settings",
+                    onClick = { if (Build.VERSION.SDK_INT >= 31) context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}"))) }
+                )
+                PermissionStatusRow(
+                    title = "Do Not Disturb access",
+                    enabled = context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted,
+                    actionLabel = "Open DND settings",
+                    onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+                )
+            }
             Text("Changes save automatically.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
         }
@@ -453,6 +474,17 @@ private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> 
 
 private fun previewSoundResource(style: String): Int = when (style) { "bell" -> R.raw.prayer_bell_26; "tone" -> R.raw.prayer_tone_26; "reminder" -> R.raw.prayer_reminder_long; else -> R.raw.prayer_bell_15 }
 
+@Composable
+private fun PermissionStatusRow(title: String, enabled: Boolean, actionLabel: String, onClick: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(if (enabled) "Enabled" else "Disabled", color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+        }
+        if (!enabled) OutlinedButton(onClick = onClick) { Text(actionLabel) }
+    }
+}
+
 data class ActiveForbidden(val title: String, val end: LocalTime)
 
 private fun forbiddenStatus(times: List<ForbiddenTime>, now: LocalTime): ActiveForbidden? {
@@ -464,6 +496,16 @@ private fun forbiddenStatus(times: List<ForbiddenTime>, now: LocalTime): ActiveF
 }
 
 private fun progressBetween(start: LocalTime, end: LocalTime, now: LocalTime): Float { val total = cyclicMinutes(start, end).coerceAtLeast(1); val elapsed = cyclicMinutes(start, now).coerceIn(0, total); return elapsed.toFloat() / total.toFloat() }
+private fun progressToNextPrayer(waqt: List<Waqt>, next: NextPrayer, now: LocalDateTime): Float {
+    if (waqt.isEmpty()) return 0f
+    val nextIndex = waqt.indexOfFirst { it.prayer == next.waqt.prayer }.coerceAtLeast(0)
+    val previous = waqt[(nextIndex - 1 + waqt.size) % waqt.size]
+    val previousDate = if (nextIndex == 0) next.start.toLocalDate().minusDays(1) else next.start.toLocalDate()
+    val previousStart = LocalDateTime.of(previousDate, previous.start)
+    val total = Duration.between(previousStart, next.start).toSeconds().coerceAtLeast(1)
+    val elapsed = Duration.between(previousStart, now).toSeconds().coerceIn(0, total)
+    return elapsed.toFloat() / total.toFloat()
+}
 private fun reminderStatus(now: LocalDateTime, reminder: LocalDateTime): String {
     if (!reminder.isAfter(now)) return "Reminder sent"
     val seconds = Duration.between(now, reminder).seconds

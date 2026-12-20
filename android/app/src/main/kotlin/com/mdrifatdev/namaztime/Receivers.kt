@@ -66,8 +66,8 @@ class ReminderReceiver : BroadcastReceiver() {
                 val settings = SettingsStore.load(context)
                 try {
                     postPrayerNotification(context, prayer, offset, settings)
-                } catch (_: RuntimeException) {
-                    // Notification failure must not prevent the next alarm from being scheduled.
+                } catch (error: RuntimeException) {
+                    android.util.Log.e("ReminderReceiver", "Failed to post $prayer reminder notification", error)
                 } finally {
                     ReminderScheduler.reschedule(context, settings)
                     SilentScheduler.reschedule(context, settings)

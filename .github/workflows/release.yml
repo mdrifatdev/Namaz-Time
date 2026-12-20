@@ -41,7 +41,8 @@ jobs:
           storeFile=namaztime-release.keystore
           EOF
       - name: Build signed release APK
-        run: gradle --no-daemon -p android :app:assembleRelease
+        run: ./gradlew --no-daemon :app:assembleRelease --stacktrace
+        working-directory: android
       - name: Report APK size
         run: du -h android/app/build/outputs/apk/release/app-release.apk
       - name: Publish GitHub Release
