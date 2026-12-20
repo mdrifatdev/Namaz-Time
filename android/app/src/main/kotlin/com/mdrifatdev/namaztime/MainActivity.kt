@@ -163,13 +163,13 @@ fun NamazTheme(mode: String, content: @Composable () -> Unit) {
 @Composable
 fun CurrentPrayerCard(current: Waqt?, reminder: Reminder?, format: String, now: LocalDateTime, progress: Float, modifier: Modifier) {
     Card(modifier = modifier, shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        val activeReminder = reminder?.takeIf { it.enabled }
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(if (current == null) Icons.Default.Schedule else prayerIcon(current.prayer), "Current prayer", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("NOW PRAYER", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, letterSpacing = 1.5.sp)
                 Text(current?.prayer?.title ?: "No active waqt", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                val activeReminder = reminder?.takeIf { it.enabled }
                 val scheduledReminder = activeReminder?.let { scheduledReminderTime(now, it, current?.prayer) }
                 val reminderSent = current != null && scheduledReminder?.let { !it.isAfter(now) } == true
                 LinearProgressIndicator(progress = { if (reminderSent) 1f else progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(7.dp), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .18f))
