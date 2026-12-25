@@ -8,6 +8,7 @@ import android.media.MediaPlayer
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -64,6 +66,7 @@ class MainActivity : ComponentActivity() {
 fun NamazApp(context: Context) {
     var settings by remember { mutableStateOf<AppSettings?>(null) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
+    var systemIs24Hour by remember { mutableStateOf(DateFormat.is24HourFormat(context)) }
     var showSettings by remember { mutableStateOf(false) }
     var selectedPrayer by remember { mutableStateOf<Prayer?>(null) }
     val scope = rememberCoroutineScope()
@@ -77,6 +80,11 @@ fun NamazApp(context: Context) {
             SilentScheduler.reschedule(context, loaded)
         }
     }
+    LifecycleResumeEffect(Unit) {
+        now = LocalDateTime.now()
+        systemIs24Hour = DateFormat.is24HourFormat(context)
+        onPauseOrDispose {}
+    }
     LaunchedEffect(settings?.live) {
         if (settings?.live != true) return@LaunchedEffect
         while (true) {
@@ -86,6 +94,11 @@ fun NamazApp(context: Context) {
     }
 
     val s = settings ?: return
+    val effectiveFormat = if (s.format == "system") {
+        if (systemIs24Hour) "24" else "12"
+    } else {
+        s.format
+    }
     val today = now.toLocalDate()
     val hijri = approximateHijri(today)
     val zoneId = java.time.ZoneId.systemDefault().id
@@ -117,7 +130,7 @@ fun NamazApp(context: Context) {
                 context = context,
                 prayer = prayer,
                 reminder = s.reminders[prayer] ?: Reminder(prayer.default, 5, true),
-                format = s.format,
+                format = effectiveFormat,
                 onDismiss = { selectedPrayer = null },
                 onSave = { updated -> save(s.copy(reminders = s.reminders + (prayer to updated))); selectedPrayer = null }
             )
@@ -136,11 +149,11 @@ fun NamazApp(context: Context) {
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
             ) {
-                item { CurrentPrayerCard(current, currentReminder, s.format, now, currentProgress, Modifier.fillMaxWidth()) }
-                item { NextPrayerCard(nextPrayer.waqt, diff, nextProgress, forbidden, s.format, Modifier.fillMaxWidth()) }
+                item { CurrentPrayerCard(current, currentReminder, effectiveFormat, now, currentProgress, Modifier.fillMaxWidth()) }
+                item { NextPrayerCard(nextPrayer.waqt, diff, nextProgress, forbidden, effectiveFormat, Modifier.fillMaxWidth()) }
                 item { SectionTitle("Today’s Waqt") }
-                items(waqt) { w -> WaqtReminderRow(w, s.reminders[w.prayer] ?: Reminder(w.prayer.default, 5, true), s.format, current?.prayer, now.toLocalTime(), onClick = { selectedPrayer = w.prayer }) }
-                item { ForbiddenTimesRow(forbiddenTimes, s.format) }
+                items(waqt) { w -> WaqtReminderRow(w, s.reminders[w.prayer] ?: Reminder(w.prayer.default, 5, true), effectiveFormat, current?.prayer, now.toLocalTime(), onClick = { selectedPrayer = w.prayer }) }
+                item { ForbiddenTimesRow(forbiddenTimes, effectiveFormat) }
                 item { FooterNote() }
             }
         }
@@ -242,7 +255,7 @@ fun WaqtReminderRow(w: Waqt, reminder: Reminder, format: String, current: Prayer
             Icon(if (reminder.enabled) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff, "Reminder settings", tint = if (reminder.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f))
             if (reminder.silentEnabled) {
                 Spacer(Modifier.width(4.dp))
-                Icon(Icons.Default.VolumeOff, "Silent mode enabled", tint = MaterialTheme.colorScheme.error)
+                Icon(Icons.AutoMirrored.Filled.VolumeOff, "Silent mode enabled", tint = MaterialTheme.colorScheme.error)
             }
             Spacer(Modifier.width(6.dp))
             Icon(Icons.Default.ChevronRight, "Edit reminder", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -282,10 +295,10 @@ fun ForbiddenTimesRow(times: List<ForbiddenTime>, format: String) {
 fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: String, onDismiss: () -> Unit, onSave: (Reminder) -> Unit) {
     var enabled by remember { mutableStateOf(reminder.enabled) }
     var time by remember { mutableStateOf(reminder.time) }
-    var offset by remember { mutableStateOf(reminder.offset) }
+    var offset by remember { mutableIntStateOf(reminder.offset) }
     var silentEnabled by remember { mutableStateOf(reminder.silentEnabled) }
     val durationOptions = listOf(5, 10, 15, 20)
-    var selectedDuration by remember { mutableStateOf(reminder.silentMinutes.takeIf { it in durationOptions } ?: 10) }
+    var selectedDuration by remember { mutableIntStateOf(reminder.silentMinutes.takeIf { it in durationOptions } ?: 10) }
     var useCustomDuration by remember { mutableStateOf(reminder.silentMinutes !in durationOptions) }
     var customDuration by remember { mutableStateOf(reminder.silentMinutes.toString()) }
     val manager = remember(context) { context.getSystemService(NotificationManager::class.java) }
@@ -320,7 +333,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
         else -> selectedDuration
     }
     val durationIsValid = !useCustomDuration || customMinutes != null && customMinutes in 1..SilentScheduler.MAX_DURATION_MINUTES
-    val canSave = durationIsValid && (!silentEnabled || hasDndAccess)
+    val canSave = durationIsValid
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("${prayer.title} reminder", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -328,7 +341,11 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
             Text("Reminder time", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             OutlinedButton(onClick = { android.app.TimePickerDialog(context, android.app.TimePickerDialog.OnTimeSetListener { _, h, m -> time = LocalTime.of(h, m) }, time.hour, time.minute, format != "12").show() }, modifier = Modifier.fillMaxWidth()) { Text(timeLabel(time, format)) }
             Text("Notify before", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(5, 10, 15, 30).forEach { value -> FilterChip(offset == value, { offset = value }, label = { Text("$value min") }) } }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 5, 10, 15, 30).forEach { value ->
+                    FilterChip(offset == value, { offset = value }, label = { Text(if (value == 0) "At time" else "$value min") })
+                }
+            }
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -541,8 +558,8 @@ private fun progressToNextPrayer(waqt: List<Waqt>, next: NextPrayer, now: LocalD
     val previous = waqt[(nextIndex - 1 + waqt.size) % waqt.size]
     val previousDate = if (nextIndex == 0) next.start.toLocalDate().minusDays(1) else next.start.toLocalDate()
     val previousStart = LocalDateTime.of(previousDate, previous.start)
-    val total = Duration.between(previousStart, next.start).toSeconds().coerceAtLeast(1)
-    val elapsed = Duration.between(previousStart, now).toSeconds().coerceIn(0, total)
+    val total = Duration.between(previousStart, next.start).seconds.coerceAtLeast(1)
+    val elapsed = Duration.between(previousStart, now).seconds.coerceIn(0, total)
     return elapsed.toFloat() / total.toFloat()
 }
 private fun reminderStatus(now: LocalDateTime, reminder: LocalDateTime): String {

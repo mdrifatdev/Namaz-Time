@@ -117,15 +117,43 @@ fun approximateHijri(date: LocalDate): HijriDate {
     return HijriDate(day.toInt(), month.toInt(), year.toInt(), hijriMonths[(month.toInt() - 1).coerceIn(0, 11)])
 }
 
+internal fun nextReminderDateTime(
+    now: LocalDateTime,
+    reminderTime: LocalTime,
+    offsetMinutes: Int,
+    justTriggered: Boolean = false,
+    earlyTolerance: Duration = Duration.ofSeconds(5)
+): LocalDateTime {
+    var at = LocalDateTime.of(now.toLocalDate(), reminderTime).minusMinutes(offsetMinutes.toLong())
+    val effectiveNow = if (justTriggered && now.isBefore(at) && Duration.between(now, at) <= earlyTolerance) at else now
+    if (!at.isAfter(effectiveNow)) at = at.plusDays(1)
+    return at
+}
+
 object ReminderScheduler {
-    fun reschedule(context: Context, settings: AppSettings) {
+    fun reschedule(context: Context, settings: AppSettings, triggeredPrayer: String? = null) {
         val alarm = context.getSystemService(AlarmManager::class.java)
+        val now = LocalDateTime.now()
         Prayer.values().forEach { p ->
-            val r=settings.reminders[p]!!; val intent=Intent(context, ReminderReceiver::class.java).putExtra("prayer",p.name).putExtra("offset",r.offset)
-            val pi=PendingIntent.getBroadcast(context,p.ordinal,intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE); alarm.cancel(pi)
+            val r = settings.reminders[p]!!
+            val intent = Intent(context, ReminderReceiver::class.java)
+                .putExtra("prayer", p.name)
+                .putExtra("offset", r.offset)
+            val pi = PendingIntent.getBroadcast(
+                context,
+                p.ordinal,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            alarm.cancel(pi)
             if (!r.enabled) return@forEach
-            var at=LocalDateTime.of(LocalDate.now(),r.time).minusMinutes(r.offset.toLong()); if (!at.isAfter(LocalDateTime.now())) at=at.plusDays(1)
-            val trigger = at.atZone(ZoneId.systemDefault()).toEpochSecond() * 1000
+            val at = nextReminderDateTime(
+                now = now,
+                reminderTime = r.time,
+                offsetMinutes = r.offset,
+                justTriggered = triggeredPrayer == p.name
+            )
+            val trigger = at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
             try {
                 if (Build.VERSION.SDK_INT >= 31 && !alarm.canScheduleExactAlarms()) {
                     alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, trigger, pi)

@@ -43,6 +43,7 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+/android/app/build/
 
 # Release signing key (permanent key, lives outside the repo) and the
 # key.properties file CI generates from GitHub Secrets — never commit.

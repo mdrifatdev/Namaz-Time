@@ -28,14 +28,12 @@ private fun postPrayerNotification(context: Context, prayer: String, offset: Int
         .build()
     val id = channelId(style)
     val nm = context.getSystemService(NotificationManager::class.java)
-    if (Build.VERSION.SDK_INT >= 26) {
-        nm.createNotificationChannel(
-            NotificationChannel(id, "Prayer reminders", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Prayer reminder notifications"
-                setSound(soundUri, audioAttributes)
-            }
-        )
-    }
+    nm.createNotificationChannel(
+        NotificationChannel(id, "Prayer reminders", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Prayer reminder notifications"
+            setSound(soundUri, audioAttributes)
+        }
+    )
     val text = if (offset == 0) "It's time for $prayer prayer" else "$prayer prayer in $offset minutes"
     val open = PendingIntent.getActivity(
         context,
@@ -51,7 +49,6 @@ private fun postPrayerNotification(context: Context, prayer: String, offset: Int
         .setCategory(NotificationCompat.CATEGORY_ALARM)
         .setAutoCancel(true)
         .setContentIntent(open)
-        .apply { if (Build.VERSION.SDK_INT < 26) setSound(soundUri) }
         .build()
     nm.notify(prayer.hashCode(), notification)
 }
@@ -59,17 +56,20 @@ private fun postPrayerNotification(context: Context, prayer: String, offset: Int
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val prayer = intent.getStringExtra("prayer") ?: return
-        val offset = intent.getIntExtra("offset", 0)
+        val fallbackOffset = intent.getIntExtra("offset", 0)
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val settings = SettingsStore.load(context)
+                val offset = Prayer.entries.firstOrNull { it.name == prayer }
+                    ?.let { settings.reminders[it]?.offset }
+                    ?: fallbackOffset
                 try {
                     postPrayerNotification(context, prayer, offset, settings)
                 } catch (error: RuntimeException) {
                     android.util.Log.e("ReminderReceiver", "Failed to post $prayer reminder notification", error)
                 } finally {
-                    ReminderScheduler.reschedule(context, settings)
+                    ReminderScheduler.reschedule(context, settings, triggeredPrayer = prayer)
                     SilentScheduler.reschedule(context, settings)
                 }
             } finally {
@@ -79,10 +79,20 @@ class ReminderReceiver : BroadcastReceiver() {
     }
 }
 
+private val HANDLED_SYSTEM_ACTIONS = setOf(
+    Intent.ACTION_BOOT_COMPLETED,
+    Intent.ACTION_MY_PACKAGE_REPLACED,
+    Intent.ACTION_TIME_CHANGED,
+    Intent.ACTION_TIMEZONE_CHANGED,
+    AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
+    NotificationManager.ACTION_NOTIFICATION_POLICY_ACCESS_GRANTED_CHANGED
+)
+
 class SystemChangeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action !in HANDLED_SYSTEM_ACTIONS) return
         val pending = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val settings = SettingsStore.load(context)
                 ReminderScheduler.reschedule(context, settings)

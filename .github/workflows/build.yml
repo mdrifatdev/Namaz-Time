@@ -22,6 +22,9 @@ jobs:
           packages: ""
       - name: Install Android SDK platform
         run: sdkmanager --install "platforms;android-36" "build-tools;35.0.0"
+      - name: Run unit tests and lint
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:lintDebug --stacktrace
+        working-directory: android
       - name: Build debug APK
         run: ./gradlew --no-daemon :app:assembleDebug --stacktrace
         working-directory: android

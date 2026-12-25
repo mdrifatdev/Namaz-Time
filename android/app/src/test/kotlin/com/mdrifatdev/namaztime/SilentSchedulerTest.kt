@@ -119,4 +119,28 @@ class SilentSchedulerTest {
             SilentModeController.sanitizedPreviousFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
         )
     }
+
+    @Test
+    fun nextReminderSchedulesLaterTodayWhenInFuture() {
+        val now = LocalDateTime.of(2026, 12, 25, 12, 0, 0)
+        val next = nextReminderDateTime(now, LocalTime.of(12, 15), 5)
+
+        assertEquals(LocalDateTime.of(2026, 12, 25, 12, 10), next)
+    }
+
+    @Test
+    fun nextReminderSkipsToTomorrowWhenEarlyTriggerFires() {
+        val now = LocalDateTime.of(2026, 12, 25, 12, 9, 59, 500_000_000)
+        val next = nextReminderDateTime(now, LocalTime.of(12, 15), 5, justTriggered = true)
+
+        assertEquals(LocalDateTime.of(2026, 12, 26, 12, 10), next)
+    }
+
+    @Test
+    fun nextReminderKeepsTodayWhenEarlyTriggerIsOutsideTolerance() {
+        val now = LocalDateTime.of(2026, 12, 25, 12, 9, 30)
+        val next = nextReminderDateTime(now, LocalTime.of(12, 15), 5, justTriggered = true)
+
+        assertEquals(LocalDateTime.of(2026, 12, 25, 12, 10), next)
+    }
 }
