@@ -288,18 +288,29 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
     var selectedDuration by remember { mutableStateOf(reminder.silentMinutes.takeIf { it in durationOptions } ?: 10) }
     var useCustomDuration by remember { mutableStateOf(reminder.silentMinutes !in durationOptions) }
     var customDuration by remember { mutableStateOf(reminder.silentMinutes.toString()) }
-    val hasDndAccess = context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+    val manager = remember(context) { context.getSystemService(NotificationManager::class.java) }
+    var hasDndAccess by remember { mutableStateOf(manager.isNotificationPolicyAccessGranted) }
     var needsDndAccess by remember { mutableStateOf(!hasDndAccess && reminder.silentEnabled) }
+    var awaitingDndPermission by remember { mutableStateOf(false) }
     val dndSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        silentEnabled = manager.isNotificationPolicyAccessGranted
-        needsDndAccess = !silentEnabled
+        val granted = manager.isNotificationPolicyAccessGranted
+        hasDndAccess = granted
+        if (granted) {
+            if (awaitingDndPermission) silentEnabled = true
+            needsDndAccess = false
+        } else if (awaitingDndPermission || silentEnabled) {
+            silentEnabled = false
+            needsDndAccess = true
+        }
+        awaitingDndPermission = false
     }
     LifecycleResumeEffect(Unit) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (silentEnabled) {
-            val granted = manager.isNotificationPolicyAccessGranted
-            needsDndAccess = !granted
+        val granted = manager.isNotificationPolicyAccessGranted
+        hasDndAccess = granted
+        if (granted) {
+            needsDndAccess = false
+        } else if (silentEnabled) {
+            needsDndAccess = true
         }
         onPauseOrDispose {}
     }
@@ -309,9 +320,9 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
         else -> selectedDuration
     }
     val durationIsValid = !useCustomDuration || customMinutes != null && customMinutes in 1..SilentScheduler.MAX_DURATION_MINUTES
-    val canSave = durationIsValid && (!silentEnabled || context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted)
+    val canSave = durationIsValid && (!silentEnabled || hasDndAccess)
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("${prayer.title} reminder", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Row(verticalAlignment = Alignment.CenterVertically) { Text("Reminder on", modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Switch(enabled, { enabled = it }) }
             Text("Reminder time", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -330,13 +341,16 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                         if (!checked) {
                             silentEnabled = false
                             needsDndAccess = false
+                            awaitingDndPermission = false
                         } else {
-                            val manager = context.getSystemService(NotificationManager::class.java)
-                            if (manager.isNotificationPolicyAccessGranted) {
+                            val granted = manager.isNotificationPolicyAccessGranted
+                            hasDndAccess = granted
+                            if (granted) {
                                 silentEnabled = true
                                 needsDndAccess = false
                             } else {
                                 needsDndAccess = true
+                                awaitingDndPermission = true
                                 dndSettingsLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
                             }
                         }
@@ -346,7 +360,10 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
             if (needsDndAccess) {
                 Text("Allow Do Not Disturb access in Settings, then turn this on again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 OutlinedButton(
-                    onClick = { dndSettingsLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) },
+                    onClick = {
+                        awaitingDndPermission = true
+                        dndSettingsLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                    },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Open DND permission settings") }
             }
@@ -368,7 +385,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
             if (useCustomDuration) {
                 OutlinedTextField(
                     value = customDuration,
-                    onValueChange = { value -> if (value.length <= 3 && value.all(Char::isDigit)) customDuration = value },
+                    onValueChange = { value -> if (value.length <= 4 && value.all(Char::isDigit)) customDuration = value },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text("Duration in minutes (1–${SilentScheduler.MAX_DURATION_MINUTES})") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -393,6 +410,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                     useCustomDuration = false
                     customDuration = "10"
                     needsDndAccess = false
+                    awaitingDndPermission = false
                 }, modifier = Modifier.weight(1f)) { Text("Reset to default") }
                 Button(
                     onClick = { onSave(Reminder(time, offset, enabled, silentEnabled, silentMinutes ?: 10)) },
@@ -424,6 +442,27 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
     val soundOptions = listOf("chime" to "Chime", "bell" to "Bell", "tone" to "Tone", "reminder" to "Long reminder")
     var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     DisposableEffect(Unit) { onDispose { previewPlayer?.release(); previewPlayer = null } }
+    val manager = remember(context) { context.getSystemService(NotificationManager::class.java) }
+    val scope = rememberCoroutineScope()
+    var hasDndAccess by remember { mutableStateOf(manager.isNotificationPolicyAccessGranted) }
+    val latestSettings by rememberUpdatedState(settings)
+    val refreshDndAccess = {
+        val granted = manager.isNotificationPolicyAccessGranted
+        val changed = granted != hasDndAccess
+        hasDndAccess = granted
+        if (changed) {
+            scope.launch(Dispatchers.IO) {
+                SilentScheduler.reschedule(context, latestSettings)
+            }
+        }
+    }
+    val dndSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refreshDndAccess()
+    }
+    LifecycleResumeEffect(Unit) {
+        refreshDndAccess()
+        onPauseOrDispose {}
+    }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -447,9 +486,9 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
             SettingsGroup("Permissions") {
                 PermissionStatusRow(
                     title = "Do Not Disturb access",
-                    enabled = context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted,
+                    enabled = hasDndAccess,
                     actionLabel = "Grant",
-                    onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+                    onClick = { dndSettingsLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
                 )
             }
             Text("Changes save automatically.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

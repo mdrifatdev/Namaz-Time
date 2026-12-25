@@ -107,7 +107,12 @@ class SilentReceiver : BroadcastReceiver() {
                 } else {
                     SilentModeController.end(context, prayer)
                 }
-                SilentScheduler.reschedule(context, SettingsStore.load(context))
+                SilentScheduler.reschedule(
+                    context = context,
+                    settings = SettingsStore.load(context),
+                    triggeredPrayer = prayer,
+                    triggeredAction = action
+                )
             } finally {
                 pending.finish()
             }

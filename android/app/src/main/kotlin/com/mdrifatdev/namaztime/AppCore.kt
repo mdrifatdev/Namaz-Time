@@ -146,6 +146,13 @@ object SilentModeController {
     private const val PREVIOUS_FILTER = "previous_filter"
     private val lock = Any()
 
+    internal fun sanitizedPreviousFilter(filter: Int): Int =
+        if (filter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN) {
+            NotificationManager.INTERRUPTION_FILTER_ALL
+        } else {
+            filter
+        }
+
     fun start(context: Context, prayer: String) {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (!manager.isNotificationPolicyAccessGranted) return
@@ -161,16 +168,23 @@ object SilentModeController {
                 }
                 return
             }
+            val editor = prefs.edit()
             if (active.isEmpty()) {
-                prefs.edit().putInt(PREVIOUS_FILTER, manager.currentInterruptionFilter).commit()
+                editor.putInt(PREVIOUS_FILTER, sanitizedPreviousFilter(manager.currentInterruptionFilter))
             }
             active.add(prayer)
-            prefs.edit().putStringSet(ACTIVE_PRAYERS, active).commit()
+            editor.putStringSet(ACTIVE_PRAYERS, active).commit()
             try {
                 manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
             } catch (error: SecurityException) {
                 active.remove(prayer)
-                prefs.edit().putStringSet(ACTIVE_PRAYERS, active).apply()
+                val rollback = prefs.edit()
+                if (active.isEmpty()) {
+                    rollback.remove(ACTIVE_PRAYERS).remove(PREVIOUS_FILTER)
+                } else {
+                    rollback.putStringSet(ACTIVE_PRAYERS, active)
+                }
+                rollback.commit()
                 android.util.Log.w("SilentMode", "Do Not Disturb access was revoked before silent mode started", error)
             }
         }
@@ -180,7 +194,7 @@ object SilentModeController {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (!manager.isNotificationPolicyAccessGranted) {
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(ACTIVE_PRAYERS).remove(PREVIOUS_FILTER).apply()
+                .remove(ACTIVE_PRAYERS).remove(PREVIOUS_FILTER).commit()
             return
         }
 
@@ -193,16 +207,80 @@ object SilentModeController {
                 return
             }
 
-            val previous = prefs.getInt(PREVIOUS_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL)
+            val previous = sanitizedPreviousFilter(
+                prefs.getInt(PREVIOUS_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL)
+            )
             try {
-                if (manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
+                if (Build.VERSION.SDK_INT >= 35) {
+                    // On Android 15+ (targetSdk 35+), setInterruptionFilter toggles this app's
+                    // implicit AutomaticZenRule instead of modifying global DND state. Always
+                    // passing INTERRUPTION_FILTER_ALL deactivates our rule cleanly without
+                    // leaving it stuck on or turning off the user's own DND rules.
+                    manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+                } else if (manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
                     manager.setInterruptionFilter(previous)
                 }
                 prefs.edit().remove(ACTIVE_PRAYERS).remove(PREVIOUS_FILTER).commit()
             } catch (error: SecurityException) {
-                prefs.edit().putStringSet(ACTIVE_PRAYERS, active).commit()
+                prefs.edit().remove(ACTIVE_PRAYERS).remove(PREVIOUS_FILTER).commit()
                 android.util.Log.w("SilentMode", "Do Not Disturb access was revoked before restoring the previous mode", error)
             }
+        }
+    }
+}
+
+internal data class SilentWindowPlan(
+    val shouldBeActive: Boolean,
+    val nextStart: LocalDateTime,
+    val nextEnd: LocalDateTime
+)
+
+internal fun computeSilentWindowPlan(
+    now: LocalDateTime,
+    prayerTime: LocalTime,
+    silentMinutes: Int,
+    triggeredAction: String? = null,
+    earlyTolerance: Duration = Duration.ofSeconds(5)
+): SilentWindowPlan {
+    val duration = silentMinutes.coerceIn(1, SilentScheduler.MAX_DURATION_MINUTES).toLong()
+    val startToday = LocalDateTime.of(now.toLocalDate(), prayerTime)
+    val startYesterday = startToday.minusDays(1)
+    val endYesterday = startYesterday.plusMinutes(duration)
+    val endToday = startToday.plusMinutes(duration)
+    val startTomorrow = startToday.plusDays(1)
+    val endTomorrow = startTomorrow.plusMinutes(duration)
+
+    val effectiveNow = when (triggeredAction) {
+        SilentScheduler.ACTION_ON -> {
+            val activeCandidate = listOf(startYesterday, startToday, startTomorrow).firstOrNull { start ->
+                now.isBefore(start) && Duration.between(now, start) <= earlyTolerance
+            }
+            activeCandidate ?: now
+        }
+        SilentScheduler.ACTION_OFF -> {
+            val endCandidate = listOf(endYesterday, endToday).firstOrNull { end ->
+                now.isBefore(end) && Duration.between(now, end) <= earlyTolerance
+            }
+            endCandidate ?: now
+        }
+        else -> now
+    }
+
+    return when {
+        !effectiveNow.isBefore(startYesterday) && effectiveNow.isBefore(endYesterday) -> {
+            SilentWindowPlan(shouldBeActive = true, nextStart = startToday, nextEnd = endYesterday)
+        }
+        effectiveNow.isBefore(startToday) -> {
+            SilentWindowPlan(shouldBeActive = false, nextStart = startToday, nextEnd = endToday)
+        }
+        effectiveNow.isBefore(endToday) -> {
+            SilentWindowPlan(shouldBeActive = true, nextStart = startTomorrow, nextEnd = endToday)
+        }
+        !effectiveNow.isBefore(startTomorrow) && effectiveNow.isBefore(endTomorrow) -> {
+            SilentWindowPlan(shouldBeActive = true, nextStart = startTomorrow.plusDays(1), nextEnd = endTomorrow)
+        }
+        else -> {
+            SilentWindowPlan(shouldBeActive = false, nextStart = startTomorrow, nextEnd = endTomorrow)
         }
     }
 }
@@ -213,11 +291,15 @@ object SilentScheduler {
     const val ACTION_OFF = "com.mdrifatdev.namaztime.SILENT_OFF"
     private val lock = Any()
 
-    fun reschedule(context: Context, settings: AppSettings) {
+    fun reschedule(
+        context: Context,
+        settings: AppSettings,
+        triggeredPrayer: String? = null,
+        triggeredAction: String? = null
+    ) {
         synchronized(lock) {
             val alarm = context.getSystemService(AlarmManager::class.java)
             val now = LocalDateTime.now()
-            val waqtByPrayer = calculateWaqt(settings, now.toLocalDate()).associateBy { it.prayer }
             Prayer.values().forEach { prayer ->
                 val reminder = settings.reminders.getValue(prayer)
                 val startPending = pendingIntent(context, prayer, ACTION_ON)
@@ -230,26 +312,20 @@ object SilentScheduler {
                     return@forEach
                 }
 
-                val waqtStart = waqtByPrayer[prayer]?.start ?: reminder.time
-                val startToday = LocalDateTime.of(now.toLocalDate(), waqtStart)
-                val endToday = startToday.plusMinutes(reminder.silentMinutes.toLong())
-                when {
-                    now.isBefore(startToday) -> {
-                        SilentModeController.end(context, prayer.name)
-                        schedule(alarm, startPending, startToday)
-                        schedule(alarm, endPending, endToday)
-                    }
-                    now.isBefore(endToday) -> {
-                        SilentModeController.start(context, prayer.name)
-                        schedule(alarm, endPending, endToday)
-                        schedule(alarm, startPending, startToday.plusDays(1))
-                    }
-                    else -> {
-                        SilentModeController.end(context, prayer.name)
-                        val nextStart = startToday.plusDays(1)
-                        schedule(alarm, startPending, nextStart)
-                        schedule(alarm, endPending, nextStart.plusMinutes(reminder.silentMinutes.toLong()))
-                    }
+                val plan = computeSilentWindowPlan(
+                    now = now,
+                    prayerTime = reminder.time,
+                    silentMinutes = reminder.silentMinutes,
+                    triggeredAction = if (triggeredPrayer == prayer.name) triggeredAction else null
+                )
+                if (plan.shouldBeActive) {
+                    SilentModeController.start(context, prayer.name)
+                    schedule(alarm, endPending, plan.nextEnd)
+                    schedule(alarm, startPending, plan.nextStart)
+                } else {
+                    SilentModeController.end(context, prayer.name)
+                    schedule(alarm, startPending, plan.nextStart)
+                    schedule(alarm, endPending, plan.nextEnd)
                 }
             }
         }
