@@ -7,6 +7,8 @@ import android.net.Uri
 import android.os.*
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
+import java.text.NumberFormat
+import java.util.Locale
 
 private const val CHANNEL_PREFIX = "prayer_reminders_"
 
@@ -20,6 +22,8 @@ private fun soundResource(style: String): Int = when (style) {
 private fun channelId(style: String): String = CHANNEL_PREFIX + style
 
 private fun postPrayerNotification(context: Context, prayer: String, offset: Int, settings: AppSettings) {
+    val displayPrayer = Prayer.entries.firstOrNull { it.name == prayer }?.localizedName(settings.language) ?: prayer
+    val displayOffset = NumberFormat.getIntegerInstance(Locale.forLanguageTag(settings.language)).format(offset)
     val style = settings.soundStyle.ifBlank { "chime" }
     val soundUri = Uri.parse("android.resource://${context.packageName}/${soundResource(style)}")
     val audioAttributes = AudioAttributes.Builder()
@@ -29,12 +33,20 @@ private fun postPrayerNotification(context: Context, prayer: String, offset: Int
     val id = channelId(style)
     val nm = context.getSystemService(NotificationManager::class.java)
     nm.createNotificationChannel(
-        NotificationChannel(id, "Prayer reminders", NotificationManager.IMPORTANCE_HIGH).apply {
-            description = "Prayer reminder notifications"
+        NotificationChannel(
+            id,
+            if (settings.language == "bn") "নামাজের রিমাইন্ডার" else "Prayer reminders",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = if (settings.language == "bn") "নামাজের রিমাইন্ডার নোটিফিকেশন" else "Prayer reminder notifications"
             setSound(soundUri, audioAttributes)
         }
     )
-    val text = if (offset == 0) "It's time for $prayer prayer" else "$prayer prayer in $offset minutes"
+    val text = if (settings.language == "bn") {
+        if (offset == 0) "$displayPrayer-এর ওয়াক্ত হয়েছে" else "$displayPrayer-এর ওয়াক্ত $displayOffset মিনিট পরে"
+    } else {
+        if (offset == 0) "It's time for $displayPrayer prayer" else "$displayPrayer prayer in $offset minutes"
+    }
     val open = PendingIntent.getActivity(
         context,
         900,
@@ -43,7 +55,7 @@ private fun postPrayerNotification(context: Context, prayer: String, offset: Int
     )
     val notification = NotificationCompat.Builder(context, id)
         .setSmallIcon(R.drawable.ic_notification)
-        .setContentTitle(prayer)
+        .setContentTitle(displayPrayer)
         .setContentText(text)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -112,19 +124,43 @@ class SilentReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
+                val settings = SettingsStore.load(context)
                 if (action == SilentScheduler.ACTION_ON) {
                     SilentModeController.start(context, prayer)
+                    val prayerSettings = Prayer.entries.firstOrNull { it.name == prayer }
+                        ?.let { settings.reminders[it] }
+                    if (prayerSettings?.vibrateAtPrayer == true) {
+                        vibrateAtPrayer(context)
+                    }
                 } else {
                     SilentModeController.end(context, prayer)
                 }
                 SilentScheduler.reschedule(
                     context = context,
-                    settings = SettingsStore.load(context),
+                    settings = settings,
                     triggeredPrayer = prayer,
                     triggeredAction = action
                 )
             } finally {
                 pending.finish()
+            }
+        }
+
+        private fun vibrateAtPrayer(context: Context) {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                context.getSystemService(VibratorManager::class.java).defaultVibrator
+            } else {
+                context.getSystemService(Vibrator::class.java)
+            }
+            if (!vibrator.hasVibrator()) return
+            try {
+                val attributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 350, 180, 350), -1), attributes)
+            } catch (error: SecurityException) {
+                android.util.Log.w("SilentMode", "Vibration permission was unavailable at prayer time", error)
             }
         }
     }
