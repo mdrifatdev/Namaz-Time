@@ -8,26 +8,42 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.batoulapps.adhan.*
 import com.batoulapps.adhan.data.DateComponents
 import kotlinx.coroutines.flow.first
+import java.time.chrono.HijrahDate
+import java.time.temporal.ChronoField
 import java.time.*
 import java.util.*
+
+internal const val APP_LANGUAGE_PREFERENCES = "namaz_language"
+internal const val APP_LANGUAGE_KEY = "language"
 
 val Context.appDataStore by preferencesDataStore("namaz_settings")
 
 enum class Prayer(val title: String, val default: LocalTime) { Fajr("Fajr", LocalTime.of(5,0)), Dhuhr("Dhuhr", LocalTime.of(12,15)), Asr("Asr", LocalTime.of(16,0)), Maghrib("Maghrib", LocalTime.of(17,45)), Isha("Isha", LocalTime.of(19,30)) }
+
+fun Prayer.localizedName(language: String): String = when {
+    language != "bn" -> title
+    this == Prayer.Fajr -> "ফজর"
+    this == Prayer.Dhuhr -> "যোহর"
+    this == Prayer.Asr -> "আসর"
+    this == Prayer.Maghrib -> "মাগরিব"
+    else -> "ইশা"
+}
 data class Reminder(
     val time: LocalTime,
     val offset: Int,
     val enabled: Boolean,
     val silentEnabled: Boolean = false,
-    val silentMinutes: Int = 10
+    val silentMinutes: Int = 10,
+    val vibrateAtPrayer: Boolean = false
 )
-data class AppSettings(val reminders: Map<Prayer, Reminder>, val live: Boolean = true, val theme: String = "system", val format: String = "system", val soundStyle: String = "chime", val soundLength: String = "26", val district: String = "Dhaka")
+data class AppSettings(val reminders: Map<Prayer, Reminder>, val live: Boolean = true, val theme: String = "system", val format: String = "system", val soundStyle: String = "chime", val soundLength: String = "26", val district: String = "Dhaka", val language: String = "en")
 data class Waqt(val prayer: Prayer, val start: LocalTime, val end: LocalTime)
 data class ForbiddenTime(val title: String, val time: LocalTime)
 data class HijriDate(val day: Int, val month: Int, val year: Int, val monthName: String)
 
 fun defaultAppSettings(): AppSettings = AppSettings(
-    Prayer.values().associateWith { Reminder(it.default, 5, true) }
+    Prayer.values().associateWith { Reminder(it.default, 5, true) },
+    language = Locale.getDefault().language.takeIf { it == "bn" } ?: "en"
 )
 
 object SettingsStore {
@@ -36,16 +52,17 @@ object SettingsStore {
     private fun e(p: Prayer) = booleanPreferencesKey("enabled_${p.name.lowercase()}")
     private fun silentEnabled(p: Prayer) = booleanPreferencesKey("silent_enabled_${p.name.lowercase()}")
     private fun silentMinutes(p: Prayer) = intPreferencesKey("silent_minutes_${p.name.lowercase()}")
+    private fun vibrateAtPrayer(p: Prayer) = booleanPreferencesKey("vibrate_at_prayer_${p.name.lowercase()}")
     private val live = booleanPreferencesKey("live")
     private val theme = stringPreferencesKey("theme")
     private val format = stringPreferencesKey("format")
     private val soundStyle = stringPreferencesKey("sound_style")
     private val soundLength = stringPreferencesKey("sound_length")
     private val district = stringPreferencesKey("district")
+    private val language = stringPreferencesKey("language")
 
     private fun legacyString(prefs: android.content.SharedPreferences, key: String, default: String): String = prefs.all[key]?.toString() ?: default
     private fun legacyBoolean(prefs: android.content.SharedPreferences, key: String, default: Boolean): Boolean = (prefs.all[key] as? Boolean) ?: default
-
     suspend fun load(context: Context): AppSettings {
         val d = context.appDataStore.data.first()
         val old = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
@@ -63,11 +80,16 @@ object SettingsStore {
                 offset = (d[o(p)] ?: oldOffset).coerceIn(0,120),
                 enabled = d[e(p)] ?: legacyBoolean(old, "flutter.prayer_reminder_enabled_$key", true),
                 silentEnabled = d[silentEnabled(p)] ?: false,
-                silentMinutes = (d[silentMinutes(p)] ?: 10).coerceIn(1, SilentScheduler.MAX_DURATION_MINUTES)
+                silentMinutes = (d[silentMinutes(p)] ?: 10).coerceIn(1, SilentScheduler.MAX_DURATION_MINUTES),
+                vibrateAtPrayer = d[vibrateAtPrayer(p)] ?: false
             )
         }
         val savedDistrict = d[district] ?: legacyString(old, "district", "Dhaka")
-        return AppSettings(map, d[live] ?: legacyBoolean(old, "flutter.live_notification", true), d[theme] ?: legacyString(old, "flutter.theme_mode", "system"), d[format] ?: legacyString(old, "flutter.time_format", "system"), (d[soundStyle] ?: legacyString(old, "flutter.reminder_sound_style", "chime")).let { if (it in setOf("chime", "bell", "tone", "reminder")) it else "chime" }, d[soundLength] ?: legacyString(old, "flutter.reminder_sound_length", "26"), savedDistrict.takeIf { it in Districts.all } ?: "Dhaka")
+        val deviceLanguage = Locale.getDefault().language.takeIf { it == "bn" } ?: "en"
+        val savedLanguage = d[language]
+            ?: context.getSharedPreferences(APP_LANGUAGE_PREFERENCES, Context.MODE_PRIVATE).getString(APP_LANGUAGE_KEY, deviceLanguage)
+            ?: deviceLanguage
+        return AppSettings(map, d[live] ?: legacyBoolean(old, "flutter.live_notification", true), d[theme] ?: legacyString(old, "flutter.theme_mode", "system"), d[format] ?: legacyString(old, "flutter.time_format", "system"), (d[soundStyle] ?: legacyString(old, "flutter.reminder_sound_style", "chime")).let { if (it in setOf("chime", "bell", "tone", "reminder")) it else "chime" }, d[soundLength] ?: legacyString(old, "flutter.reminder_sound_length", "26"), savedDistrict.takeIf { it in Districts.all } ?: "Dhaka", savedLanguage.takeIf { it in setOf("en", "bn") } ?: "en")
     }
 
     suspend fun save(context: Context, settings: AppSettings) {
@@ -77,7 +99,10 @@ object SettingsStore {
             p[e(pr)] = r.enabled
             p[silentEnabled(pr)] = r.silentEnabled
             p[silentMinutes(pr)] = r.silentMinutes.coerceIn(1, SilentScheduler.MAX_DURATION_MINUTES)
-        }; p[live]=settings.live; p[theme]=settings.theme; p[format]=settings.format; p[soundStyle]=settings.soundStyle; p[soundLength]=settings.soundLength; p[district]=settings.district }
+            p[vibrateAtPrayer(pr)] = r.vibrateAtPrayer
+        }; p[live]=settings.live; p[theme]=settings.theme; p[format]=settings.format; p[soundStyle]=settings.soundStyle; p[soundLength]=settings.soundLength; p[district]=settings.district; p[language]=settings.language }
+        context.getSharedPreferences(APP_LANGUAGE_PREFERENCES, Context.MODE_PRIVATE)
+            .edit().putString(APP_LANGUAGE_KEY, settings.language).apply()
     }
 }
 
@@ -102,19 +127,29 @@ fun calculateForbiddenTimes(settings: AppSettings, date: LocalDate = LocalDate.n
     return listOf(ForbiddenTime("Sunrise", localTime(times.sunrise)), ForbiddenTime("Solar noon", localTime(times.dhuhr)), ForbiddenTime("Sunset", localTime(times.maghrib)))
 }
 
-private val hijriMonths = listOf("Muharram", "Safar", "Rabi al-Awwal", "Rabi al-Thani", "Jumada al-Awwal", "Jumada al-Thani", "Rajab", "Sha'ban", "Ramadan", "Shawwal", "Dhu al-Qi'dah", "Dhu al-Hijjah")
-
 fun approximateHijri(date: LocalDate): HijriDate {
-    val jd = date.toEpochDay() + 2440588L
-    var l = jd - 1948440L + 10632L
-    val n = (l - 1L) / 10631L
-    l = l - 10631L * n + 354L
-    val j = ((10985L - l) / 5316L) * ((50L * l) / 17719L) + (l / 5670L) * ((43L * l) / 15238L)
-    l = l - ((30L - j) / 15L) * ((17719L * j) / 50L) - (j / 16L) * ((15238L * j) / 43L) + 29L
-    val month = (24L * l) / 709L
-    val day = l - (709L * month) / 24L
-    val year = 30L * n + j - 30L
-    return HijriDate(day.toInt(), month.toInt(), year.toInt(), hijriMonths[(month.toInt() - 1).coerceIn(0, 11)])
+    val hijri = HijrahDate.from(date)
+    val month = hijri.get(ChronoField.MONTH_OF_YEAR)
+    return HijriDate(
+        hijri.get(ChronoField.DAY_OF_MONTH),
+        month,
+        hijri.get(ChronoField.YEAR),
+        listOf("Muharram", "Safar", "Rabi al-Awwal", "Rabi al-Thani", "Jumada al-Awwal", "Jumada al-Thani", "Rajab", "Sha'ban", "Ramadan", "Shawwal", "Dhu al-Qi'dah", "Dhu al-Hijjah")[month - 1]
+    )
+}
+
+fun nearestDistrict(latitude: Double, longitude: Double): String {
+    require(latitude in -90.0..90.0 && longitude in -180.0..180.0)
+    return Districts.all.minBy { (_, point) ->
+        val lat1 = Math.toRadians(latitude)
+        val lat2 = Math.toRadians(point.first)
+        val deltaLat = lat2 - lat1
+        val deltaLon = Math.toRadians(point.second - longitude)
+        val a = kotlin.math.sin(deltaLat / 2) * kotlin.math.sin(deltaLat / 2) +
+            kotlin.math.cos(lat1) * kotlin.math.cos(lat2) *
+            kotlin.math.sin(deltaLon / 2) * kotlin.math.sin(deltaLon / 2)
+        2 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
+    }.key
 }
 
 internal fun nextReminderDateTime(
