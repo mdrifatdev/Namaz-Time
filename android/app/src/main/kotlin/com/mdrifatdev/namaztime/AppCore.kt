@@ -48,7 +48,7 @@ internal fun effectivePrayerMode(modes: Collection<PrayerMode>): PrayerMode? =
         }
     }
 
-data class AppSettings(val reminders: Map<Prayer, Reminder>, val live: Boolean = true, val theme: String = "system", val format: String = "system", val soundStyle: String = "chime", val soundLength: String = "26", val district: String = "Dhaka", val language: String = "en")
+data class AppSettings(val reminders: Map<Prayer, Reminder>, val live: Boolean = true, val theme: String = "system", val soundStyle: String = "chime", val district: String = "Dhaka", val language: String = "en")
 data class Waqt(val prayer: Prayer, val start: LocalTime, val end: LocalTime)
 data class ForbiddenTime(val title: String, val time: LocalTime)
 data class HijriDate(val day: Int, val month: Int, val year: Int, val monthName: String)
@@ -67,9 +67,7 @@ object SettingsStore {
     private fun quietMode(p: Prayer) = stringPreferencesKey("quiet_mode_${p.name.lowercase()}")
     private val live = booleanPreferencesKey("live")
     private val theme = stringPreferencesKey("theme")
-    private val format = stringPreferencesKey("format")
     private val soundStyle = stringPreferencesKey("sound_style")
-    private val soundLength = stringPreferencesKey("sound_length")
     private val district = stringPreferencesKey("district")
     private val language = stringPreferencesKey("language")
 
@@ -108,7 +106,8 @@ object SettingsStore {
         val savedLanguage = d[language]
             ?: context.getSharedPreferences(APP_LANGUAGE_PREFERENCES, Context.MODE_PRIVATE).getString(APP_LANGUAGE_KEY, deviceLanguage)
             ?: deviceLanguage
-        return AppSettings(map, d[live] ?: legacyBoolean(old, "flutter.live_notification", true), d[theme] ?: legacyString(old, "flutter.theme_mode", "system"), d[format] ?: legacyString(old, "flutter.time_format", "system"), (d[soundStyle] ?: legacyString(old, "flutter.reminder_sound_style", "chime")).let { if (it in setOf("chime", "bell", "tone", "reminder")) it else "chime" }, d[soundLength] ?: legacyString(old, "flutter.reminder_sound_length", "26"), savedDistrict.takeIf { it in Districts.all } ?: "Dhaka", savedLanguage.takeIf { it in setOf("en", "bn") } ?: "en")
+        val savedTheme = (d[theme] ?: legacyString(old, "flutter.theme_mode", "system")).takeIf { it in setOf("system", "light", "dark") } ?: "system"
+        return AppSettings(map, d[live] ?: legacyBoolean(old, "flutter.live_notification", true), savedTheme, (d[soundStyle] ?: legacyString(old, "flutter.reminder_sound_style", "chime")).let { if (it in setOf("chime", "bell", "tone", "reminder")) it else "chime" }, savedDistrict.takeIf { it in Districts.all } ?: "Dhaka", savedLanguage.takeIf { it in setOf("en", "bn") } ?: "en")
     }
 
     suspend fun save(context: Context, settings: AppSettings) {
@@ -119,7 +118,7 @@ object SettingsStore {
             p[silentEnabled(pr)] = r.silentEnabled
             p[silentMinutes(pr)] = r.silentMinutes.coerceIn(1, SilentScheduler.MAX_DURATION_MINUTES)
             p[quietMode(pr)] = r.quietMode.name
-        }; p[live]=settings.live; p[theme]=settings.theme; p[format]=settings.format; p[soundStyle]=settings.soundStyle; p[soundLength]=settings.soundLength; p[district]=settings.district; p[language]=settings.language }
+        }; p[live]=settings.live; p[theme]=settings.theme; p[soundStyle]=settings.soundStyle; p[district]=settings.district; p[language]=settings.language }
         context.getSharedPreferences(APP_LANGUAGE_PREFERENCES, Context.MODE_PRIVATE)
             .edit().putString(APP_LANGUAGE_KEY, settings.language).apply()
     }
@@ -182,6 +181,19 @@ internal fun nextReminderDateTime(
     val effectiveNow = if (justTriggered && now.isBefore(at) && Duration.between(now, at) <= earlyTolerance) at else now
     if (!at.isAfter(effectiveNow)) at = at.plusDays(1)
     return at
+}
+
+internal fun currentWaqtStart(now: LocalDateTime, waqt: Waqt): LocalDateTime {
+    val start = LocalDateTime.of(now.toLocalDate(), waqt.start)
+    return if (start.isAfter(now)) start.minusDays(1) else start
+}
+
+internal fun scheduledReminderTime(now: LocalDateTime, reminder: Reminder, waqt: Waqt): LocalDateTime {
+    val start = currentWaqtStart(now, waqt)
+    val base = LocalDateTime.of(start.toLocalDate(), reminder.time).minusMinutes(reminder.offset.toLong())
+    return listOf(base.minusDays(1), base, base.plusDays(1)).minBy { candidate ->
+        kotlin.math.abs(Duration.between(start, candidate).seconds)
+    }
 }
 
 object ReminderScheduler {

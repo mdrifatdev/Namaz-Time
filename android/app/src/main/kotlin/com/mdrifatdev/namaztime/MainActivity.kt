@@ -2,14 +2,17 @@ package com.mdrifatdev.namaztime
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.NotificationManager
 import android.content.Context
-import android.content.res.Configuration
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.media.MediaPlayer
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -47,7 +50,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -199,6 +205,7 @@ fun NamazApp(context: Context) {
     var selectedPrayer by remember { mutableStateOf<Prayer?>(null) }
     val scope = rememberCoroutineScope()
     val saveMutex = remember { Mutex() }
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     LaunchedEffect(Unit) {
         val loaded = runCatching { SettingsStore.load(context) }.getOrElse { defaultAppSettings() }
@@ -215,6 +222,7 @@ fun NamazApp(context: Context) {
             }
         }
         kotlinx.coroutines.withContext(Dispatchers.IO) {
+            ensurePrayerChannels(context, loaded.language)
             ReminderScheduler.reschedule(context, loaded)
             SilentScheduler.reschedule(context, loaded)
         }
@@ -224,11 +232,20 @@ fun NamazApp(context: Context) {
         systemIs24Hour = DateFormat.is24HourFormat(context)
         onPauseOrDispose {}
     }
-    LaunchedEffect(settings?.live) {
-        if (settings?.live != true) return@LaunchedEffect
-        while (true) {
-            kotlinx.coroutines.delay(30_000)
-            now = LocalDateTime.now()
+    LaunchedEffect(settings?.live, lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                val current = LocalDateTime.now()
+                now = current
+                val waitMs = if (settings?.live == true) {
+                    30_000L
+                } else {
+                    // Even with live refresh off, roll over at midnight so today's waqt stays correct.
+                    val nextMidnight = current.toLocalDate().plusDays(1).atStartOfDay()
+                    Duration.between(current, nextMidnight).toMillis().coerceAtLeast(1_000L)
+                }
+                kotlinx.coroutines.delay(waitMs)
+            }
         }
     }
 
@@ -258,6 +275,7 @@ fun NamazApp(context: Context) {
         scope.launch(Dispatchers.IO) {
             saveMutex.withLock {
                 SettingsStore.save(context, updated)
+                ensurePrayerChannels(context, updated.language)
                 ReminderScheduler.reschedule(context, updated)
                 SilentScheduler.reschedule(context, updated)
             }
@@ -440,11 +458,9 @@ private fun SetupPermissionRow(
 @Composable
 fun NamazTheme(mode: String, content: @Composable () -> Unit) {
     val dark = when (mode) { "dark" -> true; "light" -> false; else -> androidx.compose.foundation.isSystemInDarkTheme() }
-    val fallback = if (dark) darkColorScheme(primary = Color(0xFF2FBFA5), secondary = Color(0xFFC9A227), surface = Color(0xFF12101A), surfaceContainer = Color(0xFF211F2B))
+    // Keep the same green/gold brand palette in every theme mode instead of mixing in dynamic colors.
+    val scheme = if (dark) darkColorScheme(primary = Color(0xFF2FBFA5), secondary = Color(0xFFC9A227), surface = Color(0xFF12101A), surfaceContainer = Color(0xFF211F2B))
     else lightColorScheme(primary = Color(0xFF2FBFA5), secondary = Color(0xFFC9A227), surface = Color(0xFFFFFBF5), surfaceContainer = Color(0xFFF1EEE6))
-    val scheme = if (mode == "system" && Build.VERSION.SDK_INT >= 31) {
-        if (dark) dynamicDarkColorScheme(androidx.compose.ui.platform.LocalContext.current) else dynamicLightColorScheme(androidx.compose.ui.platform.LocalContext.current)
-    } else fallback
     MaterialTheme(colorScheme = scheme, typography = Typography(), content = content)
 }
 
@@ -463,7 +479,7 @@ fun CurrentPrayerCard(current: Waqt?, reminder: Reminder?, format: String, now: 
                 if (current == null) {
                     Text(localized("Next prayer is shown below", "পরবর্তী নামাজ নিচে দেখানো হয়েছে"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 } else {
-                    val scheduledReminder = activeReminder?.let { scheduledReminderTime(now, it, current.prayer) }
+                    val scheduledReminder = activeReminder?.let { scheduledReminderTime(now, it, current) }
                     val reminderSent = scheduledReminder?.let { !it.isAfter(now) } == true
                     LinearProgressIndicator(progress = { if (reminderSent) 1f else progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(7.dp), color = MaterialTheme.colorScheme.primary, trackColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .18f))
                     Text(
@@ -549,18 +565,6 @@ fun WaqtReminderRow(w: Waqt, reminder: Reminder, format: String, current: Prayer
 }
 
 @Composable
-fun HijriCard(date: LocalDate) {
-    val hijri = approximateHijri(date)
-    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.CalendarMonth, localized("Hijri date", "হিজরি তারিখ"), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-            Spacer(Modifier.width(12.dp))
-            Column { Text(localized("Hijri date", "হিজরি তারিখ"), style = MaterialTheme.typography.labelMedium); Text("${localizedNumber(hijri.day)} ${hijriMonthName(hijri.month)} ${localizedNumber(hijri.year)} ${localized("AH", "হিজরি")}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
-        }
-    }
-}
-
-@Composable
 fun ForbiddenTimesRow(times: List<ForbiddenTime>, format: String) {
     var expanded by remember { mutableStateOf(false) }
     Card(onClick = { expanded = !expanded }, shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
@@ -623,7 +627,9 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
         else -> selectedDuration
     }
     val durationIsValid = !useCustomDuration || customMinutes != null && customMinutes in 1..SilentScheduler.MAX_DURATION_MINUTES
-    val canSave = durationIsValid
+    val offsetOptions = remember(reminder.offset) { (listOf(0, 5, 10, 15, 30, 45, 60, 90, 120) + reminder.offset).distinct().sorted() }
+    // DND mode cannot work without DND access, so do not save an enabled DND mode without it.
+    val canSave = durationIsValid && (!silentEnabled || quietMode != PrayerMode.DND || hasDndAccess)
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("${prayerName(prayer)} ${localized("reminder", "রিমাইন্ডার")}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -632,7 +638,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
             OutlinedButton(onClick = { android.app.TimePickerDialog(context, android.app.TimePickerDialog.OnTimeSetListener { _, h, m -> time = LocalTime.of(h, m) }, time.hour, time.minute, format != "12").show() }, modifier = Modifier.fillMaxWidth()) { Text(timeLabel(time, format)) }
             Text(localized("Notify before", "আগে জানাবে"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0, 5, 10, 15, 30).forEach { value ->
+                offsetOptions.forEach { value ->
                     FilterChip(offset == value, { offset = value }, label = { Text(if (value == 0) localized("At time", "ওয়াক্তে") else localized("${localizedNumber(value)} min", "${localizedNumber(value)} মিনিট")) })
                 }
             }
@@ -759,18 +765,6 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
     }
 }
 
-@Composable
-fun LiveNotificationCard(enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Refresh, localized("Live countdown refresh", "লাইভ কাউন্টডাউন আপডেট"))
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) { Text(localized("Live countdown refresh", "লাইভ কাউন্টডাউন আপডেট"), fontWeight = FontWeight.Bold); Text(localized("Update while the app is open", "অ্যাপ খোলা থাকলে আপডেট হবে"), style = MaterialTheme.typography.bodySmall) }
-            Switch(enabled, onChange)
-        }
-    }
-}
-
 @Composable fun FooterNote() { Text(localized("Tap a waqt row to edit its reminder.", "রিমাইন্ডার সম্পাদনা করতে ওয়াক্তে ট্যাপ করুন।"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp)) }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -780,8 +774,20 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
     var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
     DisposableEffect(Unit) { onDispose { previewPlayer?.release(); previewPlayer = null } }
     val manager = remember(context) { context.getSystemService(NotificationManager::class.java) }
+    val alarmManager = remember(context) { context.getSystemService(AlarmManager::class.java) }
     val scope = rememberCoroutineScope()
     var hasDndAccess by remember { mutableStateOf(manager.isNotificationPolicyAccessGranted) }
+    val canScheduleExactAlarms: () -> Boolean = { Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms() }
+    var hasExactAlarmAccess by remember { mutableStateOf(canScheduleExactAlarms()) }
+    var hasNotificationPermission by remember {
+        mutableStateOf(Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasNotificationPermission = granted
+    }
+    val exactAlarmLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        hasExactAlarmAccess = canScheduleExactAlarms()
+    }
     val latestSettings by rememberUpdatedState(settings)
     var locationMessage by remember { mutableStateOf("") }
     var findingLocation by remember { mutableStateOf(false) }
@@ -816,10 +822,12 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
             locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
         }
     }
-    val refreshDndAccess = {
+    val refreshPermissions = {
         val granted = manager.isNotificationPolicyAccessGranted
         val changed = granted != hasDndAccess
         hasDndAccess = granted
+        hasExactAlarmAccess = canScheduleExactAlarms()
+        hasNotificationPermission = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         if (changed) {
             scope.launch(Dispatchers.IO) {
                 SilentScheduler.reschedule(context, latestSettings)
@@ -827,10 +835,10 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
         }
     }
     val dndSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        refreshDndAccess()
+        refreshPermissions()
     }
     LifecycleResumeEffect(Unit) {
-        refreshDndAccess()
+        refreshPermissions()
         onPauseOrDispose {}
     }
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -874,18 +882,37 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
                 Text(localized("Sound", "শব্দ"), fontWeight = FontWeight.SemiBold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     soundOptions.forEach { key ->
-                        val display = when (key) {
-                            "chime" -> localized("Chime", "চাইম")
-                            "bell" -> localized("Bell", "বেল")
-                            "tone" -> localized("Tone", "টোন")
-                            else -> localized("Long reminder", "দীর্ঘ রিমাইন্ডার")
-                        }
+                        val display = soundStyleLabel(key, settings.language)
                         FilterChip(settings.soundStyle == key, { onSave(settings.copy(soundStyle = key)); previewPlayer?.release(); previewPlayer = MediaPlayer.create(context, previewSoundResource(key)); previewPlayer?.setOnCompletionListener { it.release(); previewPlayer = null }; previewPlayer?.start() }, label = { Text(display) })
                     }
                 }
                 Text(localized("Tap a sound to preview it.", "শুনতে একটি শব্দে ট্যাপ করুন।"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             SettingsGroup(localized("Permissions", "অনুমতি")) {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    PermissionStatusRow(
+                        title = localized("Notifications", "নোটিফিকেশন"),
+                        enabled = hasNotificationPermission,
+                        actionLabel = localized("Grant", "অনুমতি দিন"),
+                        onClick = { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                    )
+                }
+                if (Build.VERSION.SDK_INT >= 31) {
+                    PermissionStatusRow(
+                        title = localized("Exact alarms", "সঠিক সময়ের অ্যালার্ম"),
+                        enabled = hasExactAlarmAccess,
+                        actionLabel = localized("Grant", "অনুমতি দিন"),
+                        onClick = {
+                            val packageUri = Uri.parse("package:${context.packageName}")
+                            val launched = runCatching {
+                                exactAlarmLauncher.launch(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri))
+                            }.isSuccess
+                            if (!launched) {
+                                runCatching { exactAlarmLauncher.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)) }
+                            }
+                        }
+                    )
+                }
                 PermissionStatusRow(
                     title = localized("Do Not Disturb access", "ডু নট ডিস্টার্ব অনুমতি"),
                     enabled = hasDndAccess,
@@ -975,10 +1002,5 @@ private fun nextPrayer(waqt: List<Waqt>, now: LocalDateTime): NextPrayer {
     return NextPrayer(first, LocalDateTime.of(now.toLocalDate().plusDays(1), first.start))
 }
 
-private fun scheduledReminderTime(now: LocalDateTime, reminder: Reminder, prayer: Prayer?): LocalDateTime {
-    var scheduled = LocalDateTime.of(now.toLocalDate(), reminder.time).minusMinutes(reminder.offset.toLong())
-    if (prayer == Prayer.Isha && scheduled.isAfter(now)) scheduled = scheduled.minusDays(1)
-    return scheduled
-}
 private fun timeLabel(time: LocalTime, format: String): String =
     time.format(DateTimeFormatter.ofPattern(if (format == "12") "h:mm a" else "HH:mm", Locale.getDefault()))

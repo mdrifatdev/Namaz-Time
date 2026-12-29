@@ -7,9 +7,12 @@ import android.net.Uri
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
 import java.text.NumberFormat
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private const val CHANNEL_PREFIX = "prayer_reminders_"
+private val SOUND_STYLES = listOf("chime", "bell", "tone", "reminder")
 
 private fun soundResource(style: String): Int = when (style) {
     "bell" -> R.raw.prayer_bell_26
@@ -20,31 +23,47 @@ private fun soundResource(style: String): Int = when (style) {
 
 private fun channelId(style: String): String = CHANNEL_PREFIX + style
 
-private fun postPrayerNotification(context: Context, prayer: String, offset: Int, settings: AppSettings) {
+internal fun soundStyleLabel(style: String, language: String): String = when (style) {
+    "bell" -> if (language == "bn") "বেল" else "Bell"
+    "tone" -> if (language == "bn") "টোন" else "Tone"
+    "reminder" -> if (language == "bn") "দীর্ঘ রিমাইন্ডার" else "Long reminder"
+    else -> if (language == "bn") "চাইম" else "Chime"
+}
+
+internal fun ensurePrayerChannels(context: Context, language: String) {
+    val nm = context.getSystemService(NotificationManager::class.java)
+    SOUND_STYLES.forEach { style ->
+        val soundUri = Uri.parse("android.resource://${context.packageName}/${soundResource(style)}")
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        val label = soundStyleLabel(style, language)
+        val baseName = if (language == "bn") "নামাজের রিমাইন্ডার" else "Prayer reminders"
+        val description = if (language == "bn") "নামাজের রিমাইন্ডার নোটিফিকেশন ($label)" else "Prayer reminder notifications ($label)"
+        nm.createNotificationChannel(
+            NotificationChannel(channelId(style), "$baseName · $label", NotificationManager.IMPORTANCE_HIGH).apply {
+                this.description = description
+                setSound(soundUri, audioAttributes)
+            }
+        )
+    }
+}
+
+private fun postPrayerNotification(context: Context, prayer: String, offset: Int, reminderTime: LocalTime, settings: AppSettings) {
     val displayPrayer = Prayer.entries.firstOrNull { it.name == prayer }?.localizedName(settings.language) ?: prayer
-    val displayOffset = NumberFormat.getIntegerInstance(Locale.forLanguageTag(settings.language)).format(offset)
+    val locale = Locale.forLanguageTag(settings.language)
+    val displayOffset = NumberFormat.getIntegerInstance(locale).format(offset)
     val style = settings.soundStyle.ifBlank { "chime" }
-    val soundUri = Uri.parse("android.resource://${context.packageName}/${soundResource(style)}")
-    val audioAttributes = AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_ALARM)
-        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-        .build()
     val id = channelId(style)
     val nm = context.getSystemService(NotificationManager::class.java)
-    nm.createNotificationChannel(
-        NotificationChannel(
-            id,
-            if (settings.language == "bn") "নামাজের রিমাইন্ডার" else "Prayer reminders",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = if (settings.language == "bn") "নামাজের রিমাইন্ডার নোটিফিকেশন" else "Prayer reminder notifications"
-            setSound(soundUri, audioAttributes)
-        }
-    )
+    ensurePrayerChannels(context, settings.language)
+    val timePattern = if (android.text.format.DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm a"
+    val reminderLabel = reminderTime.format(DateTimeFormatter.ofPattern(timePattern, locale))
     val text = if (settings.language == "bn") {
-        if (offset == 0) "$displayPrayer-এর ওয়াক্ত হয়েছে" else "$displayPrayer-এর ওয়াক্ত $displayOffset মিনিট পরে"
+        if (offset == 0) "$displayPrayer রিমাইন্ডার — $reminderLabel" else "$displayPrayer রিমাইন্ডার — $displayOffset মিনিট আগে ($reminderLabel)"
     } else {
-        if (offset == 0) "It's time for $displayPrayer prayer" else "$displayPrayer prayer in $offset minutes"
+        if (offset == 0) "$displayPrayer reminder — $reminderLabel" else "$displayPrayer reminder — $offset min before $reminderLabel"
     }
     val open = PendingIntent.getActivity(
         context,
@@ -72,11 +91,10 @@ class ReminderReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val settings = SettingsStore.load(context)
-                val offset = Prayer.entries.firstOrNull { it.name == prayer }
-                    ?.let { settings.reminders[it]?.offset }
-                    ?: fallbackOffset
+                val prayerEnum = Prayer.entries.firstOrNull { it.name == prayer } ?: return@launch
+                val reminder = settings.reminders[prayerEnum] ?: Reminder(prayerEnum.default, fallbackOffset, true)
                 try {
-                    postPrayerNotification(context, prayer, offset, settings)
+                    postPrayerNotification(context, prayer, reminder.offset, reminder.time, settings)
                 } catch (error: RuntimeException) {
                     android.util.Log.e("ReminderReceiver", "Failed to post $prayer reminder notification", error)
                 } finally {

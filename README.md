@@ -1,4 +1,4 @@
-# Namaz Time v2.2.8
+# Namaz Time v2.2.9
 
 Native Android rewrite built with Kotlin and Jetpack Compose Material 3. The app is offline-first, has no account, ads, analytics, or internet permission. Approximate location is requested only when the user chooses it in the first-run checklist or selects “Use my location,” and is used to select the nearest supported district.
 
@@ -21,11 +21,11 @@ Native Android rewrite built with Kotlin and Jetpack Compose Material 3. The app
 
 ```bash
 cd android
-gradle :app:assembleDebug
-gradle :app:assembleRelease
+./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease
 ```
 
-The release workflow requires the existing release keystore secrets. The release version is `2.2.8` with version code `35`.
+The release workflow requires the existing release keystore secrets. The release version is `2.2.9` with version code `20209` (`major * 10000 + minor * 100 + patch`). Release builds accept optional `-PversionName=` and `-PversionCode=` overrides; the release workflow derives both from the release tag (or manual `version` input).
 
 ## Important testing
 
