@@ -133,6 +133,10 @@ private fun localizedNumber(value: Int): String = NumberFormat.getIntegerInstanc
 
 private suspend fun currentCoarseLocation(context: Context): Location? =
     suspendCancellableCoroutine { continuation ->
+        if (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            continuation.resumeWith(Result.failure(SecurityException("Location permission is not granted")))
+            return@suspendCancellableCoroutine
+        }
         val manager = context.getSystemService(LocationManager::class.java)
         val providers = manager.getProviders(true)
         val provider = providers.firstOrNull { it == LocationManager.NETWORK_PROVIDER }
