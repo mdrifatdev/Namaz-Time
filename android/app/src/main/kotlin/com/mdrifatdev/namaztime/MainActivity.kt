@@ -634,7 +634,7 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
         if (granted) scope.launch { locateDistrict() }
         else locationMessage = if (settings.language == "bn") "অবস্থান অনুমতি ছাড়া এটি ব্যবহার করা যাবে না।" else "Location permission is needed to use this."
     }
-    val useCurrentLocation = {
+    val useCurrentLocation: () -> Unit = {
         if (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
             scope.launch { locateDistrict() }
         } else {

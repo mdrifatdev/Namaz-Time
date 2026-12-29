@@ -145,23 +145,23 @@ class SilentReceiver : BroadcastReceiver() {
                 pending.finish()
             }
         }
+    }
+}
 
-        private fun vibrateAtPrayer(context: Context) {
-            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                context.getSystemService(VibratorManager::class.java).defaultVibrator
-            } else {
-                context.getSystemService(Vibrator::class.java)
-            }
-            if (!vibrator.hasVibrator()) return
-            try {
-                val attributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 350, 180, 350), -1), attributes)
-            } catch (error: SecurityException) {
-                android.util.Log.w("SilentMode", "Vibration permission was unavailable at prayer time", error)
-            }
-        }
+private fun vibrateAtPrayer(context: Context) {
+    val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        context.getSystemService(VibratorManager::class.java).defaultVibrator
+    } else {
+        context.getSystemService(Vibrator::class.java)
+    }
+    if (!vibrator.hasVibrator()) return
+    try {
+        val attributes = AudioAttributes.Builder()
+            .setUsage(AudioAttributes.USAGE_ALARM)
+            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+            .build()
+        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 350, 180, 350), -1), attributes)
+    } catch (error: SecurityException) {
+        android.util.Log.w("SilentMode", "Vibration permission was unavailable at prayer time", error)
     }
 }
