@@ -4,7 +4,6 @@ import android.app.*
 import android.content.*
 import android.media.AudioAttributes
 import android.net.Uri
-import android.os.*
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.*
 import java.text.NumberFormat
@@ -126,11 +125,12 @@ class SilentReceiver : BroadcastReceiver() {
             try {
                 val settings = SettingsStore.load(context)
                 if (action == SilentScheduler.ACTION_ON) {
-                    SilentModeController.start(context, prayer)
                     val prayerSettings = Prayer.entries.firstOrNull { it.name == prayer }
                         ?.let { settings.reminders[it] }
-                    if (prayerSettings?.vibrateAtPrayer == true) {
-                        vibrateAtPrayer(context)
+                    if (prayerSettings?.silentEnabled == true) {
+                        SilentModeController.start(context, prayer, prayerSettings.quietMode)
+                    } else {
+                        SilentModeController.end(context, prayer)
                     }
                 } else {
                     SilentModeController.end(context, prayer)
@@ -145,23 +145,5 @@ class SilentReceiver : BroadcastReceiver() {
                 pending.finish()
             }
         }
-    }
-}
-
-private fun vibrateAtPrayer(context: Context) {
-    val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        context.getSystemService(VibratorManager::class.java).defaultVibrator
-    } else {
-        context.getSystemService(Vibrator::class.java)
-    }
-    if (!vibrator.hasVibrator()) return
-    try {
-        val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_ALARM)
-            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-            .build()
-        vibrator.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 350, 180, 350), -1), attributes)
-    } catch (error: SecurityException) {
-        android.util.Log.w("SilentMode", "Vibration permission was unavailable at prayer time", error)
     }
 }

@@ -10,6 +10,14 @@ import java.time.LocalTime
 
 class SilentSchedulerTest {
     @Test
+    fun overlappingPrayerModesPreferDndThenSilentThenVibrate() {
+        assertEquals(PrayerMode.DND, effectivePrayerMode(listOf(PrayerMode.VIBRATE, PrayerMode.DND)))
+        assertEquals(PrayerMode.SILENT, effectivePrayerMode(listOf(PrayerMode.VIBRATE, PrayerMode.SILENT)))
+        assertEquals(PrayerMode.VIBRATE, effectivePrayerMode(listOf(PrayerMode.VIBRATE)))
+        assertEquals(null, effectivePrayerMode(emptyList()))
+    }
+
+    @Test
     fun beforeWindowSchedulesTodayStartAndEnd() {
         val now = LocalDateTime.of(2026, 12, 25, 13, 0, 0)
         val plan = computeSilentWindowPlan(now, LocalTime.of(13, 15), 10)

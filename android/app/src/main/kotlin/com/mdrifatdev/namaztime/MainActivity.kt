@@ -63,8 +63,6 @@ import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 class MainActivity : ComponentActivity() {
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
-
     override fun attachBaseContext(newBase: Context) {
         val deviceLanguage = newBase.resources.configuration.locales[0].language
             .takeIf { it == "bn" } ?: "en"
@@ -79,12 +77,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
         setContent { NamazApp(this) }
     }
 }
+
+private const val APP_SETUP_PREFERENCES = "namaz_setup"
+private const val APP_SETUP_COMPLETE = "complete"
 
 @Composable
 private fun localized(english: String, bangla: String): String =
@@ -194,6 +192,7 @@ private suspend fun currentCoarseLocation(context: Context): Location? =
 @Composable
 fun NamazApp(context: Context) {
     var settings by remember { mutableStateOf<AppSettings?>(null) }
+    var setupComplete by remember { mutableStateOf(false) }
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     var systemIs24Hour by remember { mutableStateOf(DateFormat.is24HourFormat(context)) }
     var showSettings by remember { mutableStateOf(false) }
@@ -204,6 +203,17 @@ fun NamazApp(context: Context) {
     LaunchedEffect(Unit) {
         val loaded = runCatching { SettingsStore.load(context) }.getOrElse { defaultAppSettings() }
         settings = loaded
+        val setupPreferences = context.getSharedPreferences(APP_SETUP_PREFERENCES, Context.MODE_PRIVATE)
+        setupComplete = if (setupPreferences.contains(APP_SETUP_COMPLETE)) {
+            setupPreferences.getBoolean(APP_SETUP_COMPLETE, false)
+        } else {
+            runCatching { SettingsStore.hasSavedSettings(context) }.getOrElse { error ->
+                android.util.Log.w("NamazSetup", "Could not check saved settings; showing first-run setup", error)
+                false
+            }.also { alreadyConfigured ->
+                if (alreadyConfigured) setupPreferences.edit().putBoolean(APP_SETUP_COMPLETE, true).apply()
+            }
+        }
         kotlinx.coroutines.withContext(Dispatchers.IO) {
             ReminderScheduler.reschedule(context, loaded)
             SilentScheduler.reschedule(context, loaded)
@@ -223,6 +233,16 @@ fun NamazApp(context: Context) {
     }
 
     val s = settings ?: return
+    if (!setupComplete) {
+        NamazTheme(s.theme) {
+            PermissionSetupScreen(context) {
+                context.getSharedPreferences(APP_SETUP_PREFERENCES, Context.MODE_PRIVATE)
+                    .edit().putBoolean(APP_SETUP_COMPLETE, true).commit()
+                setupComplete = true
+            }
+        }
+        return
+    }
     val effectiveFormat = if (systemIs24Hour) "24" else "12"
     val today = now.toLocalDate()
     val hijri = approximateHijri(today)
@@ -290,6 +310,129 @@ fun NamazApp(context: Context) {
                 item { ForbiddenTimesRow(forbiddenTimes, effectiveFormat) }
                 item { FooterNote() }
             }
+        }
+    }
+}
+
+@Composable
+private fun PermissionSetupScreen(context: Context, onContinue: () -> Unit) {
+    var refresh by remember { mutableIntStateOf(0) }
+    var settingsError by remember { mutableStateOf(false) }
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
+    val locationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
+    val dndLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
+    LifecycleResumeEffect(Unit) {
+        refresh++
+        onPauseOrDispose {}
+    }
+
+    val notificationGranted = remember(refresh) {
+        Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+    val locationGranted = remember(refresh) {
+        context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+    val dndManager = remember(context) { context.getSystemService(NotificationManager::class.java) }
+    val dndGranted = remember(refresh) { dndManager.isNotificationPolicyAccessGranted }
+    val exactAlarmManager = remember(context) { context.getSystemService(android.app.AlarmManager::class.java) }
+    val exactAlarmsGranted = remember(refresh) {
+        Build.VERSION.SDK_INT < 31 || exactAlarmManager.canScheduleExactAlarms()
+    }
+
+    Surface(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(Icons.Default.NotificationsActive, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(42.dp))
+            Text(localized("Set up Namaz Time", "নামাজ টাইম সেটআপ করুন"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(
+                localized(
+                    "Review the permissions used by reminders and prayer-time phone modes. Location and Do Not Disturb are optional.",
+                    "রিমাইন্ডার ও নামাজের সময় ফোন মোডের অনুমতিগুলো দেখে নিন। অবস্থান ও ডু নট ডিস্টার্ব ঐচ্ছিক।"
+                ),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            SetupPermissionRow(
+                localized("Notifications", "নোটিফিকেশন"),
+                localized("Needed to show prayer reminders.", "নামাজের রিমাইন্ডার দেখাতে প্রয়োজন।"),
+                notificationGranted,
+                localized("Allow", "অনুমতি দিন")
+            ) {
+                if (Build.VERSION.SDK_INT >= 33) notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+            SetupPermissionRow(
+                localized("Exact alarms", "নির্দিষ্ট সময়ের অ্যালার্ম"),
+                localized("Improves reminder timing.", "রিমাইন্ডার সময়মতো পেতে সাহায্য করে।"),
+                exactAlarmsGranted,
+                localized("Open settings", "সেটিংস খুলুন")
+            ) {
+                if (Build.VERSION.SDK_INT >= 31 && !exactAlarmsGranted) {
+                    settingsError = false
+                    try {
+                        context.startActivity(
+                            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                                .setData(android.net.Uri.parse("package:${context.packageName}"))
+                        )
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        settingsError = true
+                    }
+                }
+            }
+            SetupPermissionRow(
+                localized("Location", "অবস্থান"),
+                localized("Optional; used when you choose automatic location.", "ঐচ্ছিক; স্বয়ংক্রিয় অবস্থান বাছলে ব্যবহার হবে।"),
+                locationGranted,
+                localized("Allow", "অনুমতি দিন")
+            ) {
+                locationLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
+            SetupPermissionRow(
+                localized("Do Not Disturb access", "ডু নট ডিস্টার্ব অনুমতি"),
+                localized("Optional; needed only for the DND prayer mode.", "ঐচ্ছিক; শুধু DND মোডের জন্য প্রয়োজন।"),
+                dndGranted,
+                localized("Open settings", "সেটিংস খুলুন")
+            ) {
+                dndLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+            }
+            if (settingsError) {
+                Text(
+                    localized("Could not open exact-alarm settings. You can continue; reminders will use the available alarm method.", "নির্দিষ্ট অ্যালার্ম সেটিংস খোলা যায়নি। চালিয়ে যেতে পারেন; রিমাইন্ডার উপলভ্য অ্যালার্ম পদ্ধতি ব্যবহার করবে।"),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Button(onClick = onContinue, modifier = Modifier.fillMaxWidth()) {
+                Text(localized("Continue to app", "অ্যাপে প্রবেশ করুন"))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupPermissionRow(
+    title: String,
+    description: String,
+    granted: Boolean,
+    action: String,
+    onClick: () -> Unit
+) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(title, fontWeight = FontWeight.SemiBold)
+                    Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(
+                    if (granted) localized("Ready", "প্রস্তুত") else localized("Not set", "সেট করা হয়নি"),
+                    color = if (granted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            }
+            if (!granted) OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(action) }
         }
     }
 }
@@ -393,7 +536,11 @@ fun WaqtReminderRow(w: Waqt, reminder: Reminder, format: String, current: Prayer
             Icon(if (reminder.enabled) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff, localized("Reminder settings", "রিমাইন্ডার সেটিংস"), tint = if (reminder.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f))
             if (reminder.silentEnabled) {
                 Spacer(Modifier.width(4.dp))
-                Icon(Icons.AutoMirrored.Filled.VolumeOff, localized("Silent mode enabled", "নীরব মোড চালু"), tint = MaterialTheme.colorScheme.error)
+                Icon(
+                    Icons.AutoMirrored.Filled.VolumeOff,
+                    localized("Prayer-time phone mode enabled", "নামাজের সময় ফোন মোড চালু"),
+                    tint = MaterialTheme.colorScheme.error
+                )
             }
             Spacer(Modifier.width(6.dp))
             Icon(Icons.Default.ChevronRight, localized("Edit reminder", "রিমাইন্ডার সম্পাদনা"), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
@@ -435,22 +582,24 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
     var time by remember { mutableStateOf(reminder.time) }
     var offset by remember { mutableIntStateOf(reminder.offset) }
     var silentEnabled by remember { mutableStateOf(reminder.silentEnabled) }
-    var vibrateAtPrayer by remember { mutableStateOf(reminder.vibrateAtPrayer) }
+    var quietMode by remember { mutableStateOf(reminder.quietMode) }
     val durationOptions = listOf(5, 10, 15, 20)
     var selectedDuration by remember { mutableIntStateOf(reminder.silentMinutes.takeIf { it in durationOptions } ?: 10) }
     var useCustomDuration by remember { mutableStateOf(reminder.silentMinutes !in durationOptions) }
     var customDuration by remember { mutableStateOf(reminder.silentMinutes.toString()) }
     val manager = remember(context) { context.getSystemService(NotificationManager::class.java) }
     var hasDndAccess by remember { mutableStateOf(manager.isNotificationPolicyAccessGranted) }
-    var needsDndAccess by remember { mutableStateOf(!hasDndAccess && reminder.silentEnabled) }
+    var needsDndAccess by remember {
+        mutableStateOf(!hasDndAccess && reminder.silentEnabled && reminder.quietMode == PrayerMode.DND)
+    }
     var awaitingDndPermission by remember { mutableStateOf(false) }
     val dndSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val granted = manager.isNotificationPolicyAccessGranted
         hasDndAccess = granted
         if (granted) {
-            if (awaitingDndPermission) silentEnabled = true
+            if (awaitingDndPermission && quietMode == PrayerMode.DND) silentEnabled = true
             needsDndAccess = false
-        } else if (awaitingDndPermission || silentEnabled) {
+        } else if (awaitingDndPermission) {
             silentEnabled = false
             needsDndAccess = true
         }
@@ -461,8 +610,10 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
         hasDndAccess = granted
         if (granted) {
             needsDndAccess = false
-        } else if (silentEnabled) {
+        } else if (silentEnabled && quietMode == PrayerMode.DND) {
             needsDndAccess = true
+        } else {
+            needsDndAccess = false
         }
         onPauseOrDispose {}
     }
@@ -488,8 +639,8 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(localized("Do Not Disturb during prayer", "নামাজের সময় ডু নট ডিস্টার্ব"), fontWeight = FontWeight.SemiBold)
-                    Text(localized("Temporarily limit interruptions", "নামাজের সময় বিরক্তি কমাবে"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(localized("Phone mode during prayer", "নামাজের সময় ফোন মোড"), fontWeight = FontWeight.SemiBold)
+                    Text(localized("Choose how your phone behaves during this prayer.", "এই নামাজের সময় ফোন কীভাবে চলবে তা বেছে নিন।"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = silentEnabled,
@@ -501,7 +652,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                         } else {
                             val granted = manager.isNotificationPolicyAccessGranted
                             hasDndAccess = granted
-                            if (granted) {
+                            if (quietMode != PrayerMode.DND || granted) {
                                 silentEnabled = true
                                 needsDndAccess = false
                             } else {
@@ -513,6 +664,32 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                     }
                 )
             }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrayerMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = quietMode == mode,
+                        onClick = {
+                            quietMode = mode
+                            if (mode == PrayerMode.DND && silentEnabled && !manager.isNotificationPolicyAccessGranted) {
+                                needsDndAccess = true
+                                awaitingDndPermission = true
+                                dndSettingsLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                            } else {
+                                needsDndAccess = false
+                            }
+                        },
+                        label = {
+                            Text(
+                                when (mode) {
+                                    PrayerMode.DND -> localized("Do Not Disturb", "ডু নট ডিস্টার্ব")
+                                    PrayerMode.SILENT -> localized("Silent", "সাইলেন্ট")
+                                    PrayerMode.VIBRATE -> localized("Vibrate", "ভাইব্রেট")
+                                }
+                            )
+                        }
+                    )
+                }
+            }
             if (needsDndAccess) {
                 Text(localized("Allow Do Not Disturb access in Settings, then turn this on again.", "সেটিংসে ডু নট ডিস্টার্ব অনুমতি দিন, তারপর আবার চালু করুন।"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 OutlinedButton(
@@ -523,16 +700,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                     modifier = Modifier.fillMaxWidth()
                 ) { Text(localized("Open DND permission settings", "DND অনুমতির সেটিংস খুলুন")) }
             }
-            if (silentEnabled) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(localized("Vibrate when prayer starts", "নামাজ শুরু হলে ভাইব্রেট"))
-                        Text(localized("A short vibration when DND begins", "DND শুরু হলে একবার ভাইব্রেট করবে"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = vibrateAtPrayer, onCheckedChange = { vibrateAtPrayer = it })
-                }
-            }
-            Text(localized("Silent duration", "নীরব থাকার সময়"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text(localized("Mode duration", "মোডের সময়কাল"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 durationOptions.forEach { value ->
                     FilterChip(
@@ -560,7 +728,10 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
             }
             if (durationIsValid && silentMinutes != null) {
                 Text(
-                    localized("${timeLabel(time, format)} → ${timeLabel(time.plusMinutes(silentMinutes.toLong()), format)} silent", "${timeLabel(time, format)} → ${timeLabel(time.plusMinutes(silentMinutes.toLong()), format)} নীরব"),
+                    localized(
+                        "${timeLabel(time, format)} → ${timeLabel(time.plusMinutes(silentMinutes.toLong()), format)} · $silentMinutes min",
+                        "${timeLabel(time, format)} → ${timeLabel(time.plusMinutes(silentMinutes.toLong()), format)} · ${localizedNumber(silentMinutes)} মিনিট"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -571,7 +742,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                     offset = 5
                     enabled = true
                     silentEnabled = false
-                    vibrateAtPrayer = false
+                    quietMode = PrayerMode.DND
                     selectedDuration = 10
                     useCustomDuration = false
                     customDuration = "10"
@@ -579,7 +750,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                     awaitingDndPermission = false
                 }, modifier = Modifier.weight(1f)) { Text(localized("Reset to default", "ডিফল্টে ফিরুন")) }
                 Button(
-                    onClick = { onSave(Reminder(time, offset, enabled, silentEnabled, silentMinutes ?: 10, vibrateAtPrayer)) },
+                    onClick = { onSave(Reminder(time, offset, enabled, silentEnabled, silentMinutes ?: 10, quietMode)) },
                     enabled = canSave,
                     modifier = Modifier.weight(1f)
                 ) { Text(localized("Save", "সংরক্ষণ")) }
