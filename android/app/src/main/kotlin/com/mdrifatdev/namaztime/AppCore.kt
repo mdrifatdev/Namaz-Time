@@ -2,6 +2,7 @@ package com.mdrifatdev.namaztime
 
 import android.app.*
 import android.content.*
+import android.media.AudioManager
 import android.os.Build
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
@@ -34,8 +35,19 @@ data class Reminder(
     val enabled: Boolean,
     val silentEnabled: Boolean = false,
     val silentMinutes: Int = 10,
-    val vibrateAtPrayer: Boolean = false
+    val quietMode: PrayerMode = PrayerMode.DND
 )
+enum class PrayerMode { DND, SILENT, VIBRATE }
+
+internal fun effectivePrayerMode(modes: Collection<PrayerMode>): PrayerMode? =
+    modes.maxByOrNull {
+        when (it) {
+            PrayerMode.DND -> 3
+            PrayerMode.SILENT -> 2
+            PrayerMode.VIBRATE -> 1
+        }
+    }
+
 data class AppSettings(val reminders: Map<Prayer, Reminder>, val live: Boolean = true, val theme: String = "system", val format: String = "system", val soundStyle: String = "chime", val soundLength: String = "26", val district: String = "Dhaka", val language: String = "en")
 data class Waqt(val prayer: Prayer, val start: LocalTime, val end: LocalTime)
 data class ForbiddenTime(val title: String, val time: LocalTime)
@@ -52,7 +64,7 @@ object SettingsStore {
     private fun e(p: Prayer) = booleanPreferencesKey("enabled_${p.name.lowercase()}")
     private fun silentEnabled(p: Prayer) = booleanPreferencesKey("silent_enabled_${p.name.lowercase()}")
     private fun silentMinutes(p: Prayer) = intPreferencesKey("silent_minutes_${p.name.lowercase()}")
-    private fun vibrateAtPrayer(p: Prayer) = booleanPreferencesKey("vibrate_at_prayer_${p.name.lowercase()}")
+    private fun quietMode(p: Prayer) = stringPreferencesKey("quiet_mode_${p.name.lowercase()}")
     private val live = booleanPreferencesKey("live")
     private val theme = stringPreferencesKey("theme")
     private val format = stringPreferencesKey("format")
@@ -63,6 +75,11 @@ object SettingsStore {
 
     private fun legacyString(prefs: android.content.SharedPreferences, key: String, default: String): String = prefs.all[key]?.toString() ?: default
     private fun legacyBoolean(prefs: android.content.SharedPreferences, key: String, default: Boolean): Boolean = (prefs.all[key] as? Boolean) ?: default
+    suspend fun hasSavedSettings(context: Context): Boolean =
+        context.appDataStore.data.first().asMap().isNotEmpty() ||
+            context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).all.isNotEmpty() ||
+            context.getSharedPreferences(APP_LANGUAGE_PREFERENCES, Context.MODE_PRIVATE).contains(APP_LANGUAGE_KEY)
+
     suspend fun load(context: Context): AppSettings {
         val d = context.appDataStore.data.first()
         val old = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
@@ -81,7 +98,9 @@ object SettingsStore {
                 enabled = d[e(p)] ?: legacyBoolean(old, "flutter.prayer_reminder_enabled_$key", true),
                 silentEnabled = d[silentEnabled(p)] ?: false,
                 silentMinutes = (d[silentMinutes(p)] ?: 10).coerceIn(1, SilentScheduler.MAX_DURATION_MINUTES),
-                vibrateAtPrayer = d[vibrateAtPrayer(p)] ?: false
+                quietMode = d[quietMode(p)]?.let { savedMode ->
+                    PrayerMode.entries.firstOrNull { it.name == savedMode }
+                } ?: PrayerMode.DND
             )
         }
         val savedDistrict = d[district] ?: legacyString(old, "district", "Dhaka")
@@ -99,7 +118,7 @@ object SettingsStore {
             p[e(pr)] = r.enabled
             p[silentEnabled(pr)] = r.silentEnabled
             p[silentMinutes(pr)] = r.silentMinutes.coerceIn(1, SilentScheduler.MAX_DURATION_MINUTES)
-            p[vibrateAtPrayer(pr)] = r.vibrateAtPrayer
+            p[quietMode(pr)] = r.quietMode.name
         }; p[live]=settings.live; p[theme]=settings.theme; p[format]=settings.format; p[soundStyle]=settings.soundStyle; p[soundLength]=settings.soundLength; p[district]=settings.district; p[language]=settings.language }
         context.getSharedPreferences(APP_LANGUAGE_PREFERENCES, Context.MODE_PRIVATE)
             .edit().putString(APP_LANGUAGE_KEY, settings.language).apply()
@@ -206,7 +225,12 @@ object ReminderScheduler {
 object SilentModeController {
     private const val PREFS = "prayer_silent_state"
     private const val ACTIVE_PRAYERS = "active_prayers"
+    private const val ACTIVE_MODES = "active_modes"
     private const val PREVIOUS_FILTER = "previous_filter"
+    private const val LAST_APPLIED_FILTER = "last_applied_filter"
+    private const val PREVIOUS_RINGER_MODE = "previous_ringer_mode"
+    private const val LAST_APPLIED_RINGER_MODE = "last_applied_ringer_mode"
+    private const val RINGER_MODE_OVERRIDDEN = "ringer_mode_overridden"
     private val lock = Any()
 
     internal fun sanitizedPreviousFilter(filter: Int): Int =
@@ -216,78 +240,139 @@ object SilentModeController {
             filter
         }
 
-    fun start(context: Context, prayer: String) {
+    fun start(context: Context, prayer: String, mode: PrayerMode) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        if (!manager.isNotificationPolicyAccessGranted) return
+        val audio = context.getSystemService(AudioManager::class.java)
 
         synchronized(lock) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val active = prefs.getStringSet(ACTIVE_PRAYERS, emptySet()).orEmpty().toMutableSet()
-            if (prayer in active) {
-                try {
-                    manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-                } catch (error: SecurityException) {
-                    android.util.Log.w("SilentMode", "Do Not Disturb access was revoked before silent mode started", error)
-                }
-                return
-            }
+            val modes = readActiveModes(prefs)
             val editor = prefs.edit()
             if (active.isEmpty()) {
-                editor.putInt(PREVIOUS_FILTER, sanitizedPreviousFilter(manager.currentInterruptionFilter))
+                editor.putInt(PREVIOUS_RINGER_MODE, audio.ringerMode)
+                if (manager.isNotificationPolicyAccessGranted) {
+                    editor.putInt(PREVIOUS_FILTER, sanitizedPreviousFilter(manager.currentInterruptionFilter))
+                } else {
+                    editor.remove(PREVIOUS_FILTER)
+                }
             }
             active.add(prayer)
-            editor.putStringSet(ACTIVE_PRAYERS, active).commit()
-            try {
-                manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
-            } catch (error: SecurityException) {
-                active.remove(prayer)
-                val rollback = prefs.edit()
-                if (active.isEmpty()) {
-                    rollback.remove(ACTIVE_PRAYERS).remove(PREVIOUS_FILTER)
-                } else {
-                    rollback.putStringSet(ACTIVE_PRAYERS, active)
-                }
-                rollback.commit()
-                android.util.Log.w("SilentMode", "Do Not Disturb access was revoked before silent mode started", error)
-            }
+            modes[prayer] = mode
+            editor.putStringSet(ACTIVE_PRAYERS, active)
+                .putStringSet(ACTIVE_MODES, modes.map { "${it.key}:${it.value.name}" }.toSet())
+                .commit()
+            applyActiveMode(context, modes)
         }
     }
 
     fun end(context: Context, prayer: String) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (!manager.isNotificationPolicyAccessGranted) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                .remove(ACTIVE_PRAYERS).remove(PREVIOUS_FILTER).commit()
-            return
-        }
-
         synchronized(lock) {
             val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val active = prefs.getStringSet(ACTIVE_PRAYERS, emptySet()).orEmpty().toMutableSet()
             if (!active.remove(prayer)) return
+            val modes = readActiveModes(prefs).apply { remove(prayer) }
             if (active.isNotEmpty()) {
-                prefs.edit().putStringSet(ACTIVE_PRAYERS, active).commit()
+                prefs.edit()
+                    .putStringSet(ACTIVE_PRAYERS, active)
+                    .putStringSet(ACTIVE_MODES, modes.map { "${it.key}:${it.value.name}" }.toSet())
+                    .commit()
+                applyActiveMode(context, modes)
                 return
             }
 
-            val previous = sanitizedPreviousFilter(
-                prefs.getInt(PREVIOUS_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL)
-            )
+            prefs.edit().putStringSet(ACTIVE_PRAYERS, emptySet()).putStringSet(ACTIVE_MODES, emptySet()).commit()
+            applyActiveMode(context, emptyMap())
+            prefs.edit()
+                .remove(ACTIVE_PRAYERS).remove(ACTIVE_MODES).remove(PREVIOUS_FILTER)
+                .remove(LAST_APPLIED_FILTER).remove(PREVIOUS_RINGER_MODE)
+                .remove(LAST_APPLIED_RINGER_MODE).remove(RINGER_MODE_OVERRIDDEN)
+                .commit()
+        }
+    }
+
+    private fun readActiveModes(prefs: android.content.SharedPreferences): MutableMap<String, PrayerMode> =
+        prefs.getStringSet(ACTIVE_MODES, emptySet()).orEmpty().mapNotNull { entry ->
+            val separator = entry.indexOf(':')
+            if (separator <= 0) return@mapNotNull null
+            val mode = PrayerMode.entries.firstOrNull { it.name == entry.substring(separator + 1) }
+                ?: return@mapNotNull null
+            entry.substring(0, separator) to mode
+        }.toMap().toMutableMap()
+
+    private fun applyActiveMode(context: Context, modes: Map<String, PrayerMode>) {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val audio = context.getSystemService(AudioManager::class.java)
+        val desiredMode = effectivePrayerMode(modes.values)
+        val dndGranted = manager.isNotificationPolicyAccessGranted
+
+        if (desiredMode == PrayerMode.DND && dndGranted) {
             try {
-                if (Build.VERSION.SDK_INT >= 35) {
-                    // On Android 15+ (targetSdk 35+), setInterruptionFilter toggles this app's
-                    // implicit AutomaticZenRule instead of modifying global DND state. Always
-                    // passing INTERRUPTION_FILTER_ALL deactivates our rule cleanly without
-                    // leaving it stuck on or turning off the user's own DND rules.
-                    manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
-                } else if (manager.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_PRIORITY) {
-                    manager.setInterruptionFilter(previous)
+                if (!prefs.contains(PREVIOUS_FILTER)) {
+                    prefs.edit()
+                        .putInt(PREVIOUS_FILTER, sanitizedPreviousFilter(manager.currentInterruptionFilter))
+                        .commit()
                 }
-                prefs.edit().remove(ACTIVE_PRAYERS).remove(PREVIOUS_FILTER).commit()
+                manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+                prefs.edit().putInt(LAST_APPLIED_FILTER, NotificationManager.INTERRUPTION_FILTER_PRIORITY).commit()
             } catch (error: SecurityException) {
-                prefs.edit().remove(ACTIVE_PRAYERS).remove(PREVIOUS_FILTER).commit()
-                android.util.Log.w("SilentMode", "Do Not Disturb access was revoked before restoring the previous mode", error)
+                prefs.edit().remove(LAST_APPLIED_FILTER).commit()
+                android.util.Log.w("SilentMode", "Do Not Disturb access was revoked before silent mode started", error)
             }
+        } else {
+            restoreDndIfNeeded(prefs, manager, dndGranted)
+        }
+
+        val desiredRingerMode = when (desiredMode) {
+            PrayerMode.SILENT -> AudioManager.RINGER_MODE_SILENT
+            PrayerMode.VIBRATE -> AudioManager.RINGER_MODE_VIBRATE
+            else -> null
+        }
+        val overridden = prefs.getBoolean(RINGER_MODE_OVERRIDDEN, false)
+        val lastApplied = prefs.getInt(LAST_APPLIED_RINGER_MODE, -1)
+        val previous = prefs.getInt(PREVIOUS_RINGER_MODE, audio.ringerMode)
+        if (desiredRingerMode != null && !overridden) {
+            val expectedCurrent = if (lastApplied == -1) previous else lastApplied
+            if (audio.ringerMode != expectedCurrent) {
+                prefs.edit().putBoolean(RINGER_MODE_OVERRIDDEN, true).commit()
+            } else {
+                audio.ringerMode = desiredRingerMode
+                prefs.edit().putInt(LAST_APPLIED_RINGER_MODE, audio.ringerMode).commit()
+            }
+        } else if (desiredRingerMode == null && lastApplied != -1) {
+            if (!overridden && audio.ringerMode == lastApplied) {
+                audio.ringerMode = previous
+            } else if (!overridden && audio.ringerMode != lastApplied) {
+                prefs.edit().putBoolean(RINGER_MODE_OVERRIDDEN, true).commit()
+            }
+            prefs.edit().remove(LAST_APPLIED_RINGER_MODE).commit()
+        }
+    }
+
+    private fun restoreDndIfNeeded(
+        prefs: android.content.SharedPreferences,
+        manager: NotificationManager,
+        dndGranted: Boolean
+    ) {
+        if (!dndGranted) {
+            prefs.edit().remove(LAST_APPLIED_FILTER).commit()
+            return
+        }
+        val lastApplied = prefs.getInt(LAST_APPLIED_FILTER, -1)
+        if (lastApplied == -1) return
+        try {
+            if (Build.VERSION.SDK_INT >= 35) {
+                manager.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+            } else if (manager.currentInterruptionFilter == lastApplied) {
+                manager.setInterruptionFilter(
+                    sanitizedPreviousFilter(prefs.getInt(PREVIOUS_FILTER, NotificationManager.INTERRUPTION_FILTER_ALL))
+                )
+            }
+            prefs.edit().remove(LAST_APPLIED_FILTER).commit()
+        } catch (error: SecurityException) {
+            prefs.edit().remove(LAST_APPLIED_FILTER).commit()
+            android.util.Log.w("SilentMode", "Do Not Disturb access was revoked before restoring the previous mode", error)
         }
     }
 }
@@ -382,7 +467,7 @@ object SilentScheduler {
                     triggeredAction = if (triggeredPrayer == prayer.name) triggeredAction else null
                 )
                 if (plan.shouldBeActive) {
-                    SilentModeController.start(context, prayer.name)
+                    SilentModeController.start(context, prayer.name, reminder.quietMode)
                     schedule(alarm, endPending, plan.nextEnd)
                     schedule(alarm, startPending, plan.nextStart)
                 } else {
