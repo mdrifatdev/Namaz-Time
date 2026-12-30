@@ -26,7 +26,9 @@ class SettingsBackupTest {
             district = "Sylhet",
             language = "bn",
             remindersPaused = true,
-            phoneModesPaused = true
+            phoneModesPaused = true,
+            customLatitude = 40.7128,
+            customLongitude = -74.0060
         )
     }
 
@@ -66,6 +68,31 @@ class SettingsBackupTest {
         val json = mutateBackup { it.put("district", "Atlantis") }
 
         assertThrows(IllegalArgumentException::class.java) { SettingsBackup.decode(json) }
+    }
+
+    @Test
+    fun decodeAcceptsLegacyBackupWithoutCustomLocation() {
+        val json = mutateBackup(defaultAppSettings()) {
+            it.remove("latitude")
+            it.remove("longitude")
+        }
+
+        val restored = SettingsBackup.decode(json)
+
+        assertEquals(null, restored.customLatitude)
+        assertEquals(null, restored.customLongitude)
+        assertEquals("Dhaka", restored.district)
+    }
+
+    @Test
+    fun decodeRejectsInvalidOrIncompleteCustomLocation() {
+        val oneCoordinate = mutateBackup(sampleSettings()) { it.remove("longitude") }
+        val outOfRange = mutateBackup(sampleSettings()) { it.put("latitude", 95.0) }
+        val wrongType = mutateBackup(sampleSettings()) { it.put("latitude", "north") }
+
+        assertThrows(IllegalArgumentException::class.java) { SettingsBackup.decode(oneCoordinate) }
+        assertThrows(IllegalArgumentException::class.java) { SettingsBackup.decode(outOfRange) }
+        assertThrows(IllegalArgumentException::class.java) { SettingsBackup.decode(wrongType) }
     }
 
     @Test

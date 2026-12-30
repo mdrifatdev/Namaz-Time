@@ -56,8 +56,21 @@ data class AppSettings(
     val district: String = "Dhaka",
     val language: String = "en",
     val remindersPaused: Boolean = false,
-    val phoneModesPaused: Boolean = false
+    val phoneModesPaused: Boolean = false,
+    val customLatitude: Double? = null,
+    val customLongitude: Double? = null
 )
+
+fun AppSettings.customLocationOrNull(): Pair<Double, Double>? {
+    val latitude = customLatitude ?: return null
+    val longitude = customLongitude ?: return null
+    if (!latitude.isFinite() || !longitude.isFinite()) return null
+    if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+    return latitude to longitude
+}
+
+fun AppSettings.locationPoint(): Pair<Double, Double> =
+    customLocationOrNull() ?: Districts.all[district] ?: Districts.all.getValue("Dhaka")
 data class Waqt(val prayer: Prayer, val start: LocalTime, val end: LocalTime)
 data class ForbiddenTime(val title: String, val time: LocalTime)
 data class HijriDate(val day: Int, val month: Int, val year: Int, val monthName: String)
@@ -78,6 +91,8 @@ object SettingsStore {
     private val theme = stringPreferencesKey("theme")
     private val soundStyle = stringPreferencesKey("sound_style")
     private val district = stringPreferencesKey("district")
+    private val latitude = doublePreferencesKey("custom_latitude")
+    private val longitude = doublePreferencesKey("custom_longitude")
     private val language = stringPreferencesKey("language")
     private val remindersPaused = booleanPreferencesKey("reminders_paused")
     private val phoneModesPaused = booleanPreferencesKey("phone_modes_paused")
@@ -113,6 +128,12 @@ object SettingsStore {
             )
         }
         val savedDistrict = d[district] ?: legacyString(old, "district", "Dhaka")
+        val savedLatitude = d[latitude]
+        val savedLongitude = d[longitude]
+        val customLocation = if (savedLatitude != null && savedLongitude != null &&
+            savedLatitude.isFinite() && savedLongitude.isFinite() &&
+            savedLatitude in -90.0..90.0 && savedLongitude in -180.0..180.0
+        ) savedLatitude to savedLongitude else null
         val deviceLanguage = Locale.getDefault().language.takeIf { it == "bn" } ?: "en"
         val savedLanguage = d[language]
             ?: context.getSharedPreferences(APP_LANGUAGE_PREFERENCES, Context.MODE_PRIVATE).getString(APP_LANGUAGE_KEY, deviceLanguage)
@@ -127,7 +148,9 @@ object SettingsStore {
             district = savedDistrict.takeIf { it in Districts.all } ?: "Dhaka",
             language = savedLanguage.takeIf { it in setOf("en", "bn") } ?: "en",
             remindersPaused = d[remindersPaused] ?: false,
-            phoneModesPaused = d[phoneModesPaused] ?: false
+            phoneModesPaused = d[phoneModesPaused] ?: false,
+            customLatitude = customLocation?.first,
+            customLongitude = customLocation?.second
         )
     }
 
@@ -141,6 +164,14 @@ object SettingsStore {
             p[quietMode(pr)] = r.quietMode.name
         }; p[live]=settings.live; p[theme]=settings.theme; p[soundStyle]=settings.soundStyle; p[district]=settings.district; p[language]=settings.language
             p[remindersPaused]=settings.remindersPaused; p[phoneModesPaused]=settings.phoneModesPaused
+            val customLocation = settings.customLocationOrNull()
+            if (customLocation != null) {
+                p[latitude] = customLocation.first
+                p[longitude] = customLocation.second
+            } else {
+                p.remove(latitude)
+                p.remove(longitude)
+            }
         }
         context.getSharedPreferences(APP_LANGUAGE_PREFERENCES, Context.MODE_PRIVATE)
             .edit().putString(APP_LANGUAGE_KEY, settings.language).apply()
@@ -150,7 +181,7 @@ object SettingsStore {
 object Districts { val all = mapOf("Dhaka" to Pair(23.8103,90.4125), "Rangpur" to Pair(25.7439,89.2752), "Chattogram" to Pair(22.3569,91.7832), "Rajshahi" to Pair(24.3745,88.6042), "Khulna" to Pair(22.8456,89.5403), "Sylhet" to Pair(24.8949,91.8687), "Barishal" to Pair(22.7010,90.3535), "Mymensingh" to Pair(24.7471,90.4203)) }
 
 private fun prayerTimes(settings: AppSettings, date: LocalDate): PrayerTimes {
-    val point = Districts.all[settings.district] ?: Districts.all.getValue("Dhaka")
+    val point = settings.locationPoint()
     val params = CalculationMethod.KARACHI.getParameters().also { it.madhab = Madhab.HANAFI }
     return PrayerTimes(Coordinates(point.first, point.second), DateComponents(date.year, date.monthValue, date.dayOfMonth), params)
 }
@@ -177,20 +208,6 @@ fun approximateHijri(date: LocalDate): HijriDate {
         hijri.get(ChronoField.YEAR),
         listOf("Muharram", "Safar", "Rabi al-Awwal", "Rabi al-Thani", "Jumada al-Awwal", "Jumada al-Thani", "Rajab", "Sha'ban", "Ramadan", "Shawwal", "Dhu al-Qi'dah", "Dhu al-Hijjah")[month - 1]
     )
-}
-
-fun nearestDistrict(latitude: Double, longitude: Double): String {
-    require(latitude in -90.0..90.0 && longitude in -180.0..180.0)
-    return Districts.all.minBy { (_, point) ->
-        val lat1 = Math.toRadians(latitude)
-        val lat2 = Math.toRadians(point.first)
-        val deltaLat = lat2 - lat1
-        val deltaLon = Math.toRadians(point.second - longitude)
-        val a = kotlin.math.sin(deltaLat / 2) * kotlin.math.sin(deltaLat / 2) +
-            kotlin.math.cos(lat1) * kotlin.math.cos(lat2) *
-            kotlin.math.sin(deltaLon / 2) * kotlin.math.sin(deltaLon / 2)
-        2 * kotlin.math.atan2(kotlin.math.sqrt(a), kotlin.math.sqrt(1 - a))
-    }.key
 }
 
 internal fun nextReminderDateTime(

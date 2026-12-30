@@ -35,6 +35,12 @@ internal object SettingsBackup {
             .put("madhab", "HANAFI")
             .put("remindersPaused", settings.remindersPaused)
             .put("phoneModesPaused", settings.phoneModesPaused)
+            .apply {
+                settings.customLocationOrNull()?.let { customLocation ->
+                    put("latitude", customLocation.first)
+                    put("longitude", customLocation.second)
+                }
+            }
             .put("prayers", prayers)
             .toString(2)
     }
@@ -53,6 +59,15 @@ internal object SettingsBackup {
             require(district in Districts.all) { "Invalid district" }
             val language = root.getString("language")
             require(language in setOf("en", "bn")) { "Invalid language" }
+            val hasLatitude = root.has("latitude") && !root.isNull("latitude")
+            val hasLongitude = root.has("longitude") && !root.isNull("longitude")
+            require(hasLatitude == hasLongitude) { "Incomplete custom location" }
+            val customLatitude = if (hasLatitude) root.getDouble("latitude") else null
+            val customLongitude = if (hasLongitude) root.getDouble("longitude") else null
+            if (customLatitude != null && customLongitude != null) {
+                require(customLatitude.isFinite() && customLongitude.isFinite()) { "Invalid custom location" }
+                require(customLatitude in -90.0..90.0 && customLongitude in -180.0..180.0) { "Invalid custom location" }
+            }
 
             val prayers = root.getJSONObject("prayers")
             require(Prayer.entries.all { prayers.has(it.name) }) { "Backup is missing prayer settings" }
@@ -85,7 +100,9 @@ internal object SettingsBackup {
                 district = district,
                 language = language,
                 remindersPaused = root.getBoolean("remindersPaused"),
-                phoneModesPaused = root.getBoolean("phoneModesPaused")
+                phoneModesPaused = root.getBoolean("phoneModesPaused"),
+                customLatitude = customLatitude,
+                customLongitude = customLongitude
             )
         } catch (error: JSONException) {
             throw IllegalArgumentException("Backup file is invalid or incomplete", error)

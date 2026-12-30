@@ -135,6 +135,9 @@ private fun forbiddenTimeName(name: String): String = when (name) {
 
 private fun localizedNumber(value: Int): String = NumberFormat.getIntegerInstance(Locale.getDefault()).format(value)
 
+private fun formatCoordinates(latitude: Double, longitude: Double): String =
+    String.format(Locale.US, "%.2f, %.2f", latitude, longitude)
+
 private suspend fun currentCoarseLocation(context: Context): Location? =
     suspendCancellableCoroutine { continuation ->
         if (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -145,6 +148,7 @@ private suspend fun currentCoarseLocation(context: Context): Location? =
         val providers = manager.getProviders(true)
         val provider = providers.firstOrNull { it == LocationManager.NETWORK_PROVIDER }
             ?: providers.firstOrNull { it == LocationManager.PASSIVE_PROVIDER }
+            ?: providers.firstOrNull { it == LocationManager.GPS_PROVIDER }
         if (provider == null) {
             continuation.resume(null)
             return@suspendCancellableCoroutine
@@ -159,7 +163,8 @@ private suspend fun currentCoarseLocation(context: Context): Location? =
             return@suspendCancellableCoroutine
         }
 
-        val cached = listOf(LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+        val cached = listOf(provider, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
+            .distinct()
             .filter { it in providers }
             .mapNotNull { manager.getLastKnownLocation(it) }
             .maxByOrNull { it.time }
@@ -264,8 +269,8 @@ fun NamazApp(context: Context) {
     val today = now.toLocalDate()
     val hijri = approximateHijri(today)
     val zoneId = java.time.ZoneId.systemDefault().id
-    val waqt = remember(s.district, today, zoneId) { calculateWaqt(s, today) }
-    val forbiddenTimes = remember(s.district, today, zoneId) { calculateForbiddenTimes(s, today) }
+    val waqt = remember(s.district, s.customLatitude, s.customLongitude, today, zoneId) { calculateWaqt(s, today) }
+    val forbiddenTimes = remember(s.district, s.customLatitude, s.customLongitude, today, zoneId) { calculateForbiddenTimes(s, today) }
     val save: (AppSettings) -> Unit = { updated ->
         settings = updated
         if (updated.language != s.language) {
@@ -308,10 +313,11 @@ fun NamazApp(context: Context) {
             )
         }
 
+        val locationLabel = if (s.customLocationOrNull() != null) localized("My location", "আমার অবস্থান") else districtName(s.district, s.language)
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Column { Text("Namaz Time", fontWeight = FontWeight.Bold); Text("${districtName(s.district, s.language)} · ${localizedNumber(hijri.day)} ${hijriMonthName(hijri.month)} ${localizedNumber(hijri.year)}", style = MaterialTheme.typography.labelSmall) } },
+                    title = { Column { Text("Namaz Time", fontWeight = FontWeight.Bold); Text("$locationLabel · ${localizedNumber(hijri.day)} ${hijriMonthName(hijri.month)} ${localizedNumber(hijri.year)}", style = MaterialTheme.typography.labelSmall) } },
                     actions = { IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Settings, localized("Open settings", "সেটিংস খুলুন")) } }
                 )
             }
@@ -942,36 +948,39 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
         }
     }
     var findingLocation by remember { mutableStateOf(false) }
-    val locateDistrict: suspend () -> Unit = {
+    val locateCurrentLocation: suspend () -> Unit = {
         findingLocation = true
-        locationMessage = if (settings.language == "bn") "আপনার অবস্থান খোঁজা হচ্ছে…" else "Finding your location…"
+        locationMessage = if (latestSettings.language == "bn") "আপনার অবস্থান খোঁজা হচ্ছে…" else "Finding your location…"
         try {
             val location = currentCoarseLocation(context)
             if (location == null) {
-                locationMessage = if (settings.language == "bn") "অবস্থান পাওয়া যায়নি। আবার চেষ্টা করুন।" else "Location unavailable. Please try again."
+                locationMessage = if (latestSettings.language == "bn") "অবস্থান পাওয়া যায়নি। আবার চেষ্টা করুন।" else "Location unavailable. Please try again."
             } else {
-                val district = nearestDistrict(location.latitude, location.longitude)
-                locationMessage = if (settings.language == "bn") "নিকটতম জেলা: ${districtName(district, settings.language)}" else "Nearest district: $district"
-                onSave(latestSettings.copy(district = district))
+                val coordinates = formatCoordinates(location.latitude, location.longitude)
+                locationMessage = if (latestSettings.language == "bn") "অবস্থান সেট হয়েছে: $coordinates" else "Location set: $coordinates"
+                onSave(latestSettings.copy(customLatitude = location.latitude, customLongitude = location.longitude))
+                activePicker = null
             }
         } catch (error: SecurityException) {
-            locationMessage = if (settings.language == "bn") "অবস্থান অনুমতি পাওয়া যায়নি।" else "Location permission was not available."
+            locationMessage = if (latestSettings.language == "bn") "অবস্থান অনুমতি পাওয়া যায়নি।" else "Location permission was not available."
         } catch (error: IllegalArgumentException) {
-            locationMessage = if (settings.language == "bn") "অবস্থান সেবা ব্যবহার করা যায়নি।" else "Location service could not be used."
+            locationMessage = if (latestSettings.language == "bn") "অবস্থান সেবা ব্যবহার করা যায়নি।" else "Location service could not be used."
         } finally {
             findingLocation = false
         }
     }
     val locationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasLocationPermission = granted
-        if (granted) scope.launch { locateDistrict() }
-        else locationMessage = if (settings.language == "bn") "অবস্থান অনুমতি ছাড়া এটি ব্যবহার করা যাবে না।" else "Location permission is needed to use this."
+        if (granted) scope.launch { locateCurrentLocation() }
+        else locationMessage = if (latestSettings.language == "bn") "অবস্থান অনুমতি ছাড়া এটি ব্যবহার করা যাবে না।" else "Location permission is needed to use this."
     }
     val useCurrentLocation: () -> Unit = {
-        if (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            scope.launch { locateDistrict() }
-        } else {
-            locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+        if (!findingLocation) {
+            if (context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                scope.launch { locateCurrentLocation() }
+            } else {
+                locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
+            }
         }
     }
     val openBatterySettings: () -> Unit = {
@@ -1067,24 +1076,36 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
                             }
                         }
                         else -> {
-                            Districts.all.keys.sorted().forEach { district ->
-                                SettingsPickerOption(
-                                    districtName(district, settings.language),
-                                    settings.district == district
-                                ) {
-                                    onSave(settings.copy(district = district))
-                                    activePicker = null
-                                }
-                            }
-                            TextButton(
-                                onClick = useCurrentLocation,
-                                enabled = !findingLocation,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(if (findingLocation) localized("Finding location…", "অবস্থান খোঁজা হচ্ছে…") else localized("Use my location", "আমার অবস্থান ব্যবহার করুন"))
+                            val customLocation = settings.customLocationOrNull()
+                            SettingsPickerOption(
+                                if (findingLocation) localized("Finding location…", "অবস্থান খোঁজা হচ্ছে…") else localized("Use my location (anywhere)", "আমার অবস্থান ব্যবহার করুন (যেকোনো স্থান)"),
+                                customLocation != null
+                            ) { useCurrentLocation() }
+                            if (customLocation != null) {
+                                Text(
+                                    formatCoordinates(customLocation.first, customLocation.second),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(start = 12.dp)
+                                )
                             }
                             if (locationMessage.isNotEmpty()) {
                                 Text(locationMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            HorizontalDivider()
+                            Text(
+                                localized("Bangladesh districts", "বাংলাদেশের জেলা"),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Districts.all.keys.sorted().forEach { district ->
+                                SettingsPickerOption(
+                                    districtName(district, settings.language),
+                                    customLocation == null && settings.district == district
+                                ) {
+                                    onSave(settings.copy(district = district, customLatitude = null, customLongitude = null))
+                                    activePicker = null
+                                }
                             }
                         }
                     }
@@ -1113,10 +1134,15 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
                     if (settings.language == "bn") "বাংলা" else "English",
                     onClick = { activePicker = "language" }
                 )
+                val customLocation = settings.customLocationOrNull()
                 SettingsChoiceRow(
                     localized("Location", "অবস্থান"),
-                    districtName(settings.district, settings.language),
-                    onClick = { activePicker = "location" }
+                    if (customLocation != null) {
+                        "${localized("My location", "আমার অবস্থান")} · ${formatCoordinates(customLocation.first, customLocation.second)}"
+                    } else {
+                        districtName(settings.district, settings.language)
+                    },
+                    onClick = { locationMessage = ""; activePicker = "location" }
                 )
             }
             SettingsGroup(localized("Reminders", "রিমাইন্ডার")) {
