@@ -48,7 +48,16 @@ internal fun effectivePrayerMode(modes: Collection<PrayerMode>): PrayerMode? =
         }
     }
 
-data class AppSettings(val reminders: Map<Prayer, Reminder>, val live: Boolean = true, val theme: String = "system", val soundStyle: String = "chime", val district: String = "Dhaka", val language: String = "en")
+data class AppSettings(
+    val reminders: Map<Prayer, Reminder>,
+    val live: Boolean = true,
+    val theme: String = "system",
+    val soundStyle: String = "chime",
+    val district: String = "Dhaka",
+    val language: String = "en",
+    val remindersPaused: Boolean = false,
+    val phoneModesPaused: Boolean = false
+)
 data class Waqt(val prayer: Prayer, val start: LocalTime, val end: LocalTime)
 data class ForbiddenTime(val title: String, val time: LocalTime)
 data class HijriDate(val day: Int, val month: Int, val year: Int, val monthName: String)
@@ -70,6 +79,8 @@ object SettingsStore {
     private val soundStyle = stringPreferencesKey("sound_style")
     private val district = stringPreferencesKey("district")
     private val language = stringPreferencesKey("language")
+    private val remindersPaused = booleanPreferencesKey("reminders_paused")
+    private val phoneModesPaused = booleanPreferencesKey("phone_modes_paused")
 
     private fun legacyString(prefs: android.content.SharedPreferences, key: String, default: String): String = prefs.all[key]?.toString() ?: default
     private fun legacyBoolean(prefs: android.content.SharedPreferences, key: String, default: Boolean): Boolean = (prefs.all[key] as? Boolean) ?: default
@@ -107,7 +118,17 @@ object SettingsStore {
             ?: context.getSharedPreferences(APP_LANGUAGE_PREFERENCES, Context.MODE_PRIVATE).getString(APP_LANGUAGE_KEY, deviceLanguage)
             ?: deviceLanguage
         val savedTheme = (d[theme] ?: legacyString(old, "flutter.theme_mode", "system")).takeIf { it in setOf("system", "light", "dark") } ?: "system"
-        return AppSettings(map, d[live] ?: legacyBoolean(old, "flutter.live_notification", true), savedTheme, (d[soundStyle] ?: legacyString(old, "flutter.reminder_sound_style", "chime")).let { if (it in setOf("chime", "bell", "tone", "reminder")) it else "chime" }, savedDistrict.takeIf { it in Districts.all } ?: "Dhaka", savedLanguage.takeIf { it in setOf("en", "bn") } ?: "en")
+        return AppSettings(
+            reminders = map,
+            live = d[live] ?: legacyBoolean(old, "flutter.live_notification", true),
+            theme = savedTheme,
+            soundStyle = (d[soundStyle] ?: legacyString(old, "flutter.reminder_sound_style", "chime"))
+                .let { if (it in setOf("chime", "bell", "tone", "reminder")) it else "chime" },
+            district = savedDistrict.takeIf { it in Districts.all } ?: "Dhaka",
+            language = savedLanguage.takeIf { it in setOf("en", "bn") } ?: "en",
+            remindersPaused = d[remindersPaused] ?: false,
+            phoneModesPaused = d[phoneModesPaused] ?: false
+        )
     }
 
     suspend fun save(context: Context, settings: AppSettings) {
@@ -118,7 +139,9 @@ object SettingsStore {
             p[silentEnabled(pr)] = r.silentEnabled
             p[silentMinutes(pr)] = r.silentMinutes.coerceIn(1, SilentScheduler.MAX_DURATION_MINUTES)
             p[quietMode(pr)] = r.quietMode.name
-        }; p[live]=settings.live; p[theme]=settings.theme; p[soundStyle]=settings.soundStyle; p[district]=settings.district; p[language]=settings.language }
+        }; p[live]=settings.live; p[theme]=settings.theme; p[soundStyle]=settings.soundStyle; p[district]=settings.district; p[language]=settings.language
+            p[remindersPaused]=settings.remindersPaused; p[phoneModesPaused]=settings.phoneModesPaused
+        }
         context.getSharedPreferences(APP_LANGUAGE_PREFERENCES, Context.MODE_PRIVATE)
             .edit().putString(APP_LANGUAGE_KEY, settings.language).apply()
     }
@@ -212,7 +235,7 @@ object ReminderScheduler {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             alarm.cancel(pi)
-            if (!r.enabled) return@forEach
+            if (settings.remindersPaused || !r.enabled) return@forEach
             val at = nextReminderDateTime(
                 now = now,
                 reminderTime = r.time,
@@ -460,6 +483,14 @@ object SilentScheduler {
         synchronized(lock) {
             val alarm = context.getSystemService(AlarmManager::class.java)
             val now = LocalDateTime.now()
+            if (settings.phoneModesPaused) {
+                Prayer.values().forEach { prayer ->
+                    alarm.cancel(pendingIntent(context, prayer, ACTION_ON))
+                    alarm.cancel(pendingIntent(context, prayer, ACTION_OFF))
+                    SilentModeController.end(context, prayer.name)
+                }
+                return
+            }
             Prayer.values().forEach { prayer ->
                 val reminder = settings.reminders.getValue(prayer)
                 val startPending = pendingIntent(context, prayer, ACTION_ON)
