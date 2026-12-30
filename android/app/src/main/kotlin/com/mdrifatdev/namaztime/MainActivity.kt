@@ -18,6 +18,7 @@ import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.activity.ComponentActivity
@@ -619,33 +620,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
         mutableStateOf(!hasDndAccess && reminder.silentEnabled && reminder.quietMode == PrayerMode.DND)
     }
     var awaitingDndPermission by remember { mutableStateOf(false) }
-    val dndSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        val granted = manager.isNotificationPolicyAccessGranted
-        hasDndAccess = granted
-        if (granted) {
-            if (awaitingDndPermission && quietMode == PrayerMode.DND) {
-                silentEnabled = true
-                onSave(reminder.copy(silentEnabled = true))
-            }
-            needsDndAccess = false
-        } else if (awaitingDndPermission) {
-            silentEnabled = false
-            needsDndAccess = true
-        }
-        awaitingDndPermission = false
-    }
-    LifecycleResumeEffect(Unit) {
-        val granted = manager.isNotificationPolicyAccessGranted
-        hasDndAccess = granted
-        if (granted) {
-            needsDndAccess = false
-        } else if (silentEnabled && quietMode == PrayerMode.DND) {
-            needsDndAccess = true
-        } else {
-            needsDndAccess = false
-        }
-        onPauseOrDispose {}
-    }
+    var pendingDndMode by remember { mutableStateOf(false) }
     val customMinutes = customDuration.toIntOrNull()
     val silentMinutes: Int? = when {
         useCustomDuration -> customMinutes
@@ -664,6 +639,44 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
     ) {
         onSave(Reminder(timeValue, offsetValue, enabledValue, silentEnabledValue, silentMinutesValue, quietModeValue))
     }
+    val dndSettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val granted = manager.isNotificationPolicyAccessGranted
+        hasDndAccess = granted
+        if (granted) {
+            needsDndAccess = false
+            if (pendingDndMode) {
+                quietMode = PrayerMode.DND
+                silentEnabled = true
+                persist(quietModeValue = PrayerMode.DND, silentEnabledValue = true)
+            } else if (awaitingDndPermission && quietMode == PrayerMode.DND && !silentEnabled) {
+                silentEnabled = true
+                persist(silentEnabledValue = true)
+            }
+            pendingDndMode = false
+        } else if (awaitingDndPermission) {
+            if (pendingDndMode) {
+                val fallback = reminder.quietMode.takeIf { it != PrayerMode.DND } ?: PrayerMode.SILENT
+                quietMode = fallback
+                needsDndAccess = false
+                if (reminder.quietMode == PrayerMode.DND) persist(quietModeValue = fallback)
+            } else {
+                silentEnabled = false
+                needsDndAccess = true
+            }
+            pendingDndMode = false
+        }
+        awaitingDndPermission = false
+    }
+    LifecycleResumeEffect(Unit) {
+        val granted = manager.isNotificationPolicyAccessGranted
+        hasDndAccess = granted
+        if (granted) {
+            needsDndAccess = false
+        } else if (silentEnabled && quietMode == PrayerMode.DND) {
+            needsDndAccess = true
+        }
+        onPauseOrDispose {}
+    }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("${prayerName(prayer)} ${localized("reminder", "রিমাইন্ডার")}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -671,7 +684,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                 Text(localized("Reminder on", "রিমাইন্ডার চালু"), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
                 Switch(enabled, { enabled = it; persist(enabledValue = it) })
             }
-            Text(localized("Reminder time", "রিমাইন্ডারের সময়"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text(localized("Jamaat time", "জামাতের সময়"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             OutlinedButton(onClick = {
                 android.app.TimePickerDialog(context, android.app.TimePickerDialog.OnTimeSetListener { _, h, m ->
                     time = LocalTime.of(h, m)
@@ -723,6 +736,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                             silentEnabled = false
                             needsDndAccess = false
                             awaitingDndPermission = false
+                            pendingDndMode = false
                             persist(silentEnabledValue = false)
                         } else {
                             val granted = manager.isNotificationPolicyAccessGranted
@@ -730,6 +744,8 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                             if (quietMode != PrayerMode.DND || granted) {
                                 silentEnabled = true
                                 needsDndAccess = false
+                                awaitingDndPermission = false
+                                pendingDndMode = false
                                 persist(silentEnabledValue = true)
                             } else {
                                 needsDndAccess = true
@@ -745,14 +761,17 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                     FilterChip(
                         selected = quietMode == mode,
                         onClick = {
-                            quietMode = mode
-                            persist(quietModeValue = mode)
                             if (mode == PrayerMode.DND && silentEnabled && !manager.isNotificationPolicyAccessGranted) {
+                                pendingDndMode = true
                                 needsDndAccess = true
                                 awaitingDndPermission = true
                                 dndSettingsLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
                             } else {
+                                quietMode = mode
+                                pendingDndMode = false
+                                awaitingDndPermission = false
                                 needsDndAccess = false
+                                persist(quietModeValue = mode)
                             }
                         },
                         label = {
@@ -839,6 +858,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                     customOffset = ""
                     needsDndAccess = false
                     awaitingDndPermission = false
+                    pendingDndMode = false
                     onSave(Reminder(prayer.default, 5, true))
                 }, modifier = Modifier.fillMaxWidth()) { Text(localized("Reset to default", "ডিফল্টে ফিরুন")) }
         }
@@ -855,7 +875,10 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
     DisposableEffect(Unit) { onDispose { previewPlayer?.release(); previewPlayer = null } }
     val manager = remember(context) { context.getSystemService(NotificationManager::class.java) }
     val alarmManager = remember(context) { context.getSystemService(AlarmManager::class.java) }
+    val powerManager = remember(context) { context.getSystemService(PowerManager::class.java) }
     val scope = rememberCoroutineScope()
+    val isBatteryUnrestricted: () -> Boolean = { powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true }
+    var batteryUnrestricted by remember { mutableStateOf(isBatteryUnrestricted()) }
     var hasDndAccess by remember { mutableStateOf(manager.isNotificationPolicyAccessGranted) }
     val canScheduleExactAlarms: () -> Boolean = { Build.VERSION.SDK_INT < 31 || alarmManager.canScheduleExactAlarms() }
     var hasExactAlarmAccess by remember { mutableStateOf(canScheduleExactAlarms()) }
@@ -870,6 +893,9 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
     }
     val exactAlarmLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         hasExactAlarmAccess = canScheduleExactAlarms()
+    }
+    val batterySettingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        batteryUnrestricted = isBatteryUnrestricted()
     }
     val latestSettings by rememberUpdatedState(settings)
     var activePicker by remember { mutableStateOf<String?>(null) }
@@ -948,11 +974,21 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
             locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
         }
     }
+    val openBatterySettings: () -> Unit = {
+        val packageUri = Uri.parse("package:${context.packageName}")
+        val candidates = buildList {
+            if (!batteryUnrestricted) add(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, packageUri))
+            add(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri))
+        }
+        candidates.firstOrNull { intent -> runCatching { batterySettingsLauncher.launch(intent) }.isSuccess }
+    }
     val refreshPermissions = {
         val granted = manager.isNotificationPolicyAccessGranted
         val changed = granted != hasDndAccess
         hasDndAccess = granted
         hasExactAlarmAccess = canScheduleExactAlarms()
+        batteryUnrestricted = isBatteryUnrestricted()
         hasNotificationPermission = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         hasLocationPermission = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (changed) {
@@ -1091,6 +1127,13 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
+                        Text(localized("Live countdown refresh", "লাইভ কাউন্টডাউন আপডেট"), fontWeight = FontWeight.Medium)
+                        Text(localized("Update while the app is open", "অ্যাপ খোলা থাকলে আপডেট হবে"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(settings.live, { onSave(settings.copy(live = it)) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
                         Text(localized("Pause all reminders", "সব রিমাইন্ডার বিরতি"), fontWeight = FontWeight.Medium)
                     }
                     Switch(settings.remindersPaused, { onSave(settings.copy(remindersPaused = it)) })
@@ -1117,10 +1160,7 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
                     )
                 }
             }
-            val missingPermissions = (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission) ||
-                (Build.VERSION.SDK_INT >= 31 && !hasExactAlarmAccess) ||
-                !hasDndAccess || !hasLocationPermission
-            if (missingPermissions) SettingsGroup(localized("Permissions", "অনুমতি")) {
+            SettingsGroup(localized("Permissions", "অনুমতি")) {
                 if (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission) {
                     PermissionStatusRow(
                         title = localized("Notifications", "নোটিফিকেশন"),
@@ -1159,6 +1199,40 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
                         enabled = hasLocationPermission,
                         actionLabel = localized("Allow", "অনুমতি দিন"),
                         onClick = { locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(localized("Battery optimization", "ব্যাটারি অপটিমাইজেশন"), fontWeight = FontWeight.SemiBold)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                if (batteryUnrestricted) Icons.Default.CheckCircle else Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = if (batteryUnrestricted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                if (batteryUnrestricted) localized("Unrestricted", "সীমাহীন") else localized("Restricted", "সীমিত"),
+                                color = if (batteryUnrestricted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                    if (batteryUnrestricted) {
+                        TextButton(onClick = openBatterySettings) { Text(localized("Manage", "পরিবর্তন")) }
+                    } else {
+                        OutlinedButton(onClick = openBatterySettings) { Text(localized("Allow", "অনুমতি দিন")) }
+                    }
+                }
+                if (!batteryUnrestricted) {
+                    Text(
+                        localized(
+                            "Allow unrestricted battery use so reminders are not delayed by battery saving.",
+                            "ব্যাটারি সাশ্রয়ের কারণে রিমাইন্ডার দেরি না হওয়ার জন্য সীমাহীন ব্যাটারি ব্যবহারের অনুমতি দিন।"
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
