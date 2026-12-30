@@ -94,7 +94,9 @@ class ReminderReceiver : BroadcastReceiver() {
                 val prayerEnum = Prayer.entries.firstOrNull { it.name == prayer } ?: return@launch
                 val reminder = settings.reminders[prayerEnum] ?: Reminder(prayerEnum.default, fallbackOffset, true)
                 try {
-                    postPrayerNotification(context, prayer, reminder.offset, reminder.time, settings)
+                    if (!settings.remindersPaused && reminder.enabled) {
+                        postPrayerNotification(context, prayer, reminder.offset, reminder.time, settings)
+                    }
                 } catch (error: RuntimeException) {
                     android.util.Log.e("ReminderReceiver", "Failed to post $prayer reminder notification", error)
                 } finally {
@@ -142,7 +144,9 @@ class SilentReceiver : BroadcastReceiver() {
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
                 val settings = SettingsStore.load(context)
-                if (action == SilentScheduler.ACTION_ON) {
+                if (settings.phoneModesPaused) {
+                    SilentModeController.end(context, prayer)
+                } else if (action == SilentScheduler.ACTION_ON) {
                     val prayerSettings = Prayer.entries.firstOrNull { it.name == prayer }
                         ?.let { settings.reminders[it] }
                     if (prayerSettings?.silentEnabled == true) {

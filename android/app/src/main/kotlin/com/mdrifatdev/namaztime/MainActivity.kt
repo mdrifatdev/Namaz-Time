@@ -304,7 +304,7 @@ fun NamazApp(context: Context) {
                 reminder = s.reminders[prayer] ?: Reminder(prayer.default, 5, true),
                 format = effectiveFormat,
                 onDismiss = { selectedPrayer = null },
-                onSave = { updated -> save(s.copy(reminders = s.reminders + (prayer to updated))); selectedPrayer = null }
+                onSave = { updated -> save(s.copy(reminders = s.reminders + (prayer to updated))) }
             )
         }
 
@@ -542,19 +542,27 @@ fun WaqtReminderRow(w: Waqt, reminder: Reminder, format: String, current: Prayer
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(prayerName(w.prayer), color = textColor, fontWeight = if (active) FontWeight.Bold else FontWeight.SemiBold)
-                Text("${timeLabel(w.start, format)} – ${timeLabel(w.end, format)}", color = textColor, style = MaterialTheme.typography.bodySmall)
                 Text(
-                    if (reminder.enabled) "🔔 ${timeLabel(reminder.time, format)} · ${if (reminder.offset == 0) localized("at time", "ওয়াক্তে") else localized("${reminder.offset} min before", "${reminder.offset} মিনিট আগে")}" else localized("Reminder off", "রিমাইন্ডার বন্ধ"),
-                    color = if (passed) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .75f) else textColor,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 13.sp)
+                    "${localized("Jamaat", "জামাত")} · ${timeLabel(reminder.time, format)}",
+                    color = textColor,
+                    style = MaterialTheme.typography.bodySmall
                 )
+                Text("${timeLabel(w.start, format)} – ${timeLabel(w.end, format)}", color = textColor, style = MaterialTheme.typography.bodySmall)
             }
             Icon(if (reminder.enabled) Icons.Default.NotificationsActive else Icons.Default.NotificationsOff, localized("Reminder settings", "রিমাইন্ডার সেটিংস"), tint = if (reminder.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f))
             if (reminder.silentEnabled) {
                 Spacer(Modifier.width(4.dp))
                 Icon(
-                    Icons.AutoMirrored.Filled.VolumeOff,
-                    localized("Prayer-time phone mode enabled", "নামাজের সময় ফোন মোড চালু"),
+                    when (reminder.quietMode) {
+                        PrayerMode.DND -> Icons.Default.DoNotDisturbOn
+                        PrayerMode.SILENT -> Icons.AutoMirrored.Filled.VolumeOff
+                        PrayerMode.VIBRATE -> Icons.Default.Vibration
+                    },
+                    when (reminder.quietMode) {
+                        PrayerMode.DND -> localized("Do Not Disturb enabled", "ডু নট ডিস্টার্ব চালু")
+                        PrayerMode.SILENT -> localized("Silent mode enabled", "সাইলেন্ট মোড চালু")
+                        PrayerMode.VIBRATE -> localized("Vibrate mode enabled", "ভাইব্রেট মোড চালু")
+                    },
                     tint = MaterialTheme.colorScheme.error
                 )
             }
@@ -582,15 +590,30 @@ fun ForbiddenTimesRow(times: List<ForbiddenTime>, format: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: String, onDismiss: () -> Unit, onSave: (Reminder) -> Unit) {
+    val presetOffsets = listOf(0, 5, 10, 15, 30, 45, 60, 90, 120)
     var enabled by remember { mutableStateOf(reminder.enabled) }
     var time by remember { mutableStateOf(reminder.time) }
     var offset by remember { mutableIntStateOf(reminder.offset) }
+    var useCustomOffset by remember(prayer) { mutableStateOf(reminder.offset !in presetOffsets) }
+    var customOffset by remember(prayer) { mutableStateOf(if (reminder.offset !in presetOffsets) reminder.offset.toString() else "") }
     var silentEnabled by remember { mutableStateOf(reminder.silentEnabled) }
     var quietMode by remember { mutableStateOf(reminder.quietMode) }
     val durationOptions = listOf(5, 10, 15, 20)
     var selectedDuration by remember { mutableIntStateOf(reminder.silentMinutes.takeIf { it in durationOptions } ?: 10) }
     var useCustomDuration by remember { mutableStateOf(reminder.silentMinutes !in durationOptions) }
     var customDuration by remember { mutableStateOf(reminder.silentMinutes.toString()) }
+    LaunchedEffect(reminder) {
+        enabled = reminder.enabled
+        time = reminder.time
+        offset = reminder.offset
+        useCustomOffset = reminder.offset !in presetOffsets
+        customOffset = if (reminder.offset !in presetOffsets) reminder.offset.toString() else ""
+        silentEnabled = reminder.silentEnabled
+        quietMode = reminder.quietMode
+        selectedDuration = reminder.silentMinutes.takeIf { it in durationOptions } ?: 10
+        useCustomDuration = reminder.silentMinutes !in durationOptions
+        customDuration = reminder.silentMinutes.toString()
+    }
     val manager = remember(context) { context.getSystemService(NotificationManager::class.java) }
     var hasDndAccess by remember { mutableStateOf(manager.isNotificationPolicyAccessGranted) }
     var needsDndAccess by remember {
@@ -601,7 +624,10 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
         val granted = manager.isNotificationPolicyAccessGranted
         hasDndAccess = granted
         if (granted) {
-            if (awaitingDndPermission && quietMode == PrayerMode.DND) silentEnabled = true
+            if (awaitingDndPermission && quietMode == PrayerMode.DND) {
+                silentEnabled = true
+                onSave(reminder.copy(silentEnabled = true))
+            }
             needsDndAccess = false
         } else if (awaitingDndPermission) {
             silentEnabled = false
@@ -627,20 +653,63 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
         else -> selectedDuration
     }
     val durationIsValid = !useCustomDuration || customMinutes != null && customMinutes in 1..SilentScheduler.MAX_DURATION_MINUTES
-    val offsetOptions = remember(reminder.offset) { (listOf(0, 5, 10, 15, 30, 45, 60, 90, 120) + reminder.offset).distinct().sorted() }
-    // DND mode cannot work without DND access, so do not save an enabled DND mode without it.
-    val canSave = durationIsValid && (!silentEnabled || quietMode != PrayerMode.DND || hasDndAccess)
+    val customOffsetValue = customOffset.toIntOrNull()
+    val customOffsetIsValid = customOffsetValue != null && customOffsetValue in 0..120
+    fun persist(
+        timeValue: LocalTime = time,
+        offsetValue: Int = offset,
+        enabledValue: Boolean = enabled,
+        silentEnabledValue: Boolean = silentEnabled,
+        silentMinutesValue: Int = silentMinutes ?: reminder.silentMinutes,
+        quietModeValue: PrayerMode = quietMode
+    ) {
+        onSave(Reminder(timeValue, offsetValue, enabledValue, silentEnabledValue, silentMinutesValue, quietModeValue))
+    }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("${prayerName(prayer)} ${localized("reminder", "রিমাইন্ডার")}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-            Row(verticalAlignment = Alignment.CenterVertically) { Text(localized("Reminder on", "রিমাইন্ডার চালু"), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold); Switch(enabled, { enabled = it }) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(localized("Reminder on", "রিমাইন্ডার চালু"), modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold)
+                Switch(enabled, { enabled = it; persist(enabledValue = it) })
+            }
             Text(localized("Reminder time", "রিমাইন্ডারের সময়"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
-            OutlinedButton(onClick = { android.app.TimePickerDialog(context, android.app.TimePickerDialog.OnTimeSetListener { _, h, m -> time = LocalTime.of(h, m) }, time.hour, time.minute, format != "12").show() }, modifier = Modifier.fillMaxWidth()) { Text(timeLabel(time, format)) }
+            OutlinedButton(onClick = {
+                android.app.TimePickerDialog(context, android.app.TimePickerDialog.OnTimeSetListener { _, h, m ->
+                    time = LocalTime.of(h, m)
+                    persist(timeValue = time)
+                }, time.hour, time.minute, format != "12").show()
+            }, modifier = Modifier.fillMaxWidth()) { Text(timeLabel(time, format)) }
             Text(localized("Notify before", "আগে জানাবে"), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                offsetOptions.forEach { value ->
-                    FilterChip(offset == value, { offset = value }, label = { Text(if (value == 0) localized("At time", "ওয়াক্তে") else localized("${localizedNumber(value)} min", "${localizedNumber(value)} মিনিট")) })
+                presetOffsets.forEach { value ->
+                    FilterChip(offset == value && !useCustomOffset, {
+                        offset = value
+                        useCustomOffset = false
+                        customOffset = ""
+                        persist(offsetValue = value)
+                    }, label = { Text(if (value == 0) localized("At time", "ওয়াক্তে") else localized("${localizedNumber(value)} min", "${localizedNumber(value)} মিনিট")) })
                 }
+                FilterChip(useCustomOffset, { useCustomOffset = true; customOffset = offset.toString() }, label = { Text(localized("Custom", "নিজস্ব")) })
+            }
+            if (useCustomOffset) {
+                OutlinedTextField(
+                    value = customOffset,
+                    onValueChange = { value ->
+                        if (value.length <= 3 && value.all(Char::isDigit)) {
+                            customOffset = value
+                            val parsed = value.toIntOrNull()
+                            if (parsed != null && parsed in 0..120) {
+                                offset = parsed
+                                persist(offsetValue = parsed)
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text(localized("Minutes (0–120)", "মিনিট (০–১২০)")) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    isError = customOffset.isNotEmpty() && !customOffsetIsValid
+                )
             }
             HorizontalDivider()
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -655,12 +724,14 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                             silentEnabled = false
                             needsDndAccess = false
                             awaitingDndPermission = false
+                            persist(silentEnabledValue = false)
                         } else {
                             val granted = manager.isNotificationPolicyAccessGranted
                             hasDndAccess = granted
                             if (quietMode != PrayerMode.DND || granted) {
                                 silentEnabled = true
                                 needsDndAccess = false
+                                persist(silentEnabledValue = true)
                             } else {
                                 needsDndAccess = true
                                 awaitingDndPermission = true
@@ -676,6 +747,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                         selected = quietMode == mode,
                         onClick = {
                             quietMode = mode
+                            persist(quietModeValue = mode)
                             if (mode == PrayerMode.DND && silentEnabled && !manager.isNotificationPolicyAccessGranted) {
                                 needsDndAccess = true
                                 awaitingDndPermission = true
@@ -711,7 +783,12 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                 durationOptions.forEach { value ->
                     FilterChip(
                         selected = !useCustomDuration && silentMinutes == value,
-                        onClick = { selectedDuration = value; useCustomDuration = false; customDuration = value.toString() },
+                        onClick = {
+                            selectedDuration = value
+                            useCustomDuration = false
+                            customDuration = value.toString()
+                            persist(silentMinutesValue = value)
+                        },
                         label = { Text(localized("${localizedNumber(value)} min", "${localizedNumber(value)} মিনিট")) }
                     )
                 }
@@ -724,7 +801,15 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
             if (useCustomDuration) {
                 OutlinedTextField(
                     value = customDuration,
-                    onValueChange = { value -> if (value.length <= 4 && value.all(Char::isDigit)) customDuration = value },
+                    onValueChange = {
+                        value -> if (value.length <= 4 && value.all(Char::isDigit)) {
+                            customDuration = value
+                            val parsed = value.toIntOrNull()
+                            if (parsed != null && parsed in 1..SilentScheduler.MAX_DURATION_MINUTES) {
+                                persist(silentMinutesValue = parsed)
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     label = { Text(localized("Duration in minutes (1–${SilentScheduler.MAX_DURATION_MINUTES})", "সময়কাল মিনিটে (১–${SilentScheduler.MAX_DURATION_MINUTES})")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -742,8 +827,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = {
+            OutlinedButton(onClick = {
                     time = prayer.default
                     offset = 5
                     enabled = true
@@ -752,15 +836,12 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
                     selectedDuration = 10
                     useCustomDuration = false
                     customDuration = "10"
+                    useCustomOffset = false
+                    customOffset = ""
                     needsDndAccess = false
                     awaitingDndPermission = false
-                }, modifier = Modifier.weight(1f)) { Text(localized("Reset to default", "ডিফল্টে ফিরুন")) }
-                Button(
-                    onClick = { onSave(Reminder(time, offset, enabled, silentEnabled, silentMinutes ?: 10, quietMode)) },
-                    enabled = canSave,
-                    modifier = Modifier.weight(1f)
-                ) { Text(localized("Save", "সংরক্ষণ")) }
-            }
+                    onSave(Reminder(prayer.default, 5, true))
+                }, modifier = Modifier.fillMaxWidth()) { Text(localized("Reset to default", "ডিফল্টে ফিরুন")) }
         }
     }
 }
@@ -790,6 +871,47 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
     }
     val latestSettings by rememberUpdatedState(settings)
     var locationMessage by remember { mutableStateOf("") }
+    var backupMessage by remember { mutableStateOf("") }
+    var backupError by remember { mutableStateOf(false) }
+    var pendingRestore by remember { mutableStateOf<AppSettings?>(null) }
+    val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { writer ->
+                    writer.write(SettingsBackup.encode(latestSettings))
+                } ?: throw IllegalStateException("Could not open the backup file for writing")
+                backupMessage = if (latestSettings.language == "bn") "ব্যাকআপ রপ্তানি হয়েছে।" else "Backup exported."
+                backupError = false
+            } catch (error: Exception) {
+                val detail = error.localizedMessage ?: "unknown error"
+                backupMessage = if (latestSettings.language == "bn") {
+                    "ব্যাকআপ রপ্তানি ব্যর্থ: $detail"
+                } else {
+                    "Backup export failed: $detail"
+                }
+                backupError = true
+            }
+        }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            try {
+                val contents = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    ?: throw IllegalStateException("Could not open the selected backup file")
+                pendingRestore = SettingsBackup.decode(contents)
+                backupMessage = ""
+                backupError = false
+            } catch (error: Exception) {
+                val detail = error.localizedMessage ?: "invalid file"
+                backupMessage = if (latestSettings.language == "bn") {
+                    "ব্যাকআপ পড়া যায়নি: $detail"
+                } else {
+                    "Backup could not be read: $detail"
+                }
+                backupError = true
+            }
+        }
+    }
     var findingLocation by remember { mutableStateOf(false) }
     val locateDistrict: suspend () -> Unit = {
         findingLocation = true
@@ -841,6 +963,29 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
         refreshPermissions()
         onPauseOrDispose {}
     }
+    pendingRestore?.let { restored ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text(localized("Restore backup?", "ব্যাকআপ পুনরুদ্ধার করবেন?")) },
+            text = {
+                Text(localized(
+                    "This will replace your current settings, including prayer reminders and phone modes.",
+                    "এতে নামাজের রিমাইন্ডার ও ফোন মোডসহ বর্তমান সেটিংস প্রতিস্থাপিত হবে।"
+                ))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSave(restored)
+                    pendingRestore = null
+                    backupMessage = if (restored.language == "bn") "ব্যাকআপ পুনরুদ্ধার হয়েছে।" else "Backup restored."
+                    backupError = false
+                }) { Text(localized("Restore", "পুনরুদ্ধার")) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingRestore = null }) { Text(localized("Cancel", "বাতিল")) }
+            }
+        )
+    }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(localized("Settings", "সেটিংস"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
@@ -887,6 +1032,44 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
                     }
                 }
                 Text(localized("Tap a sound to preview it.", "শুনতে একটি শব্দে ট্যাপ করুন।"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            SettingsGroup(localized("Temporary overrides", "সাময়িক বিরতি")) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(localized("Pause all reminders", "সব রিমাইন্ডার বিরতি"), fontWeight = FontWeight.SemiBold)
+                        Text(localized("Your per-prayer reminder settings are preserved.", "প্রতি ওয়াক্তের সেটিংস অপরিবর্তিত থাকবে।"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(settings.remindersPaused, { onSave(settings.copy(remindersPaused = it)) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(localized("Pause automatic phone modes", "স্বয়ংক্রিয় ফোন মোড বিরতি"), fontWeight = FontWeight.SemiBold)
+                        Text(localized("Temporarily stop Silent, Vibrate and DND during prayers.", "নামাজের সময় সাইলেন্ট, ভাইব্রেট ও DND সাময়িকভাবে বন্ধ থাকবে।"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(settings.phoneModesPaused, { onSave(settings.copy(phoneModesPaused = it)) })
+                }
+            }
+            SettingsGroup(localized("Data restore", "ডেটা ব্যাকআপ ও পুনরুদ্ধার")) {
+                Text(
+                    localized("Back up Jamaat times, reminders, phone modes, overrides, theme, language and location settings.", "জামাতের সময়, রিমাইন্ডার, ফোন মোড, সাময়িক বিরতি, থিম, ভাষা ও অবস্থানের সেটিংস ব্যাকআপ করুন।"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedButton(
+                    onClick = { exportBackupLauncher.launch("namaz-time-backup.json") },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(localized("Export backup", "ব্যাকআপ রপ্তানি")) }
+                OutlinedButton(
+                    onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/plain")) },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text(localized("Restore from backup", "ব্যাকআপ থেকে পুনরুদ্ধার")) }
+                if (backupMessage.isNotEmpty()) {
+                    Text(
+                        backupMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (backupError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             SettingsGroup(localized("Permissions", "অনুমতি")) {
                 if (Build.VERSION.SDK_INT >= 33) {
