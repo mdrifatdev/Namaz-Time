@@ -25,10 +25,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -848,7 +847,7 @@ fun ReminderSheet(context: Context, prayer: Prayer, reminder: Reminder, format: 
 
 @Composable fun FooterNote() { Text(localized("Tap a waqt row to edit its reminder.", "রিমাইন্ডার সম্পাদনা করতে ওয়াক্তে ট্যাপ করুন।"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp)) }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit, onSave: (AppSettings) -> Unit) {
     val soundOptions = listOf("chime", "bell", "tone", "reminder")
@@ -863,6 +862,9 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
     var hasNotificationPermission by remember {
         mutableStateOf(Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
     }
+    var hasLocationPermission by remember {
+        mutableStateOf(context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED)
+    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasNotificationPermission = granted
     }
@@ -870,6 +872,7 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
         hasExactAlarmAccess = canScheduleExactAlarms()
     }
     val latestSettings by rememberUpdatedState(settings)
+    var activePicker by remember { mutableStateOf<String?>(null) }
     var locationMessage by remember { mutableStateOf("") }
     var backupMessage by remember { mutableStateOf("") }
     var backupError by remember { mutableStateOf(false) }
@@ -934,6 +937,7 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
         }
     }
     val locationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasLocationPermission = granted
         if (granted) scope.launch { locateDistrict() }
         else locationMessage = if (settings.language == "bn") "অবস্থান অনুমতি ছাড়া এটি ব্যবহার করা যাবে না।" else "Location permission is needed to use this."
     }
@@ -950,6 +954,7 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
         hasDndAccess = granted
         hasExactAlarmAccess = canScheduleExactAlarms()
         hasNotificationPermission = Build.VERSION.SDK_INT < 33 || context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        hasLocationPermission = context.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
         if (changed) {
             scope.launch(Dispatchers.IO) {
                 SilentScheduler.reschedule(context, latestSettings)
@@ -986,83 +991,124 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
             }
         )
     }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(localized("Settings", "সেটিংস"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            SettingsGroup(localized("Appearance", "চেহারা")) {
-                Text(localized("Theme", "থিম"), fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("system" to localized("System", "সিস্টেম"), "light" to localized("Light", "লাইট"), "dark" to localized("Dark", "ডার্ক")).forEach { (key, label) ->
-                        FilterChip(settings.theme == key, { onSave(settings.copy(theme = key)) }, label = { Text(label) })
-                    }
-                }
-                Text(localized("Language", "ভাষা"), fontWeight = FontWeight.SemiBold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("en" to "English", "bn" to "বাংলা").forEach { (key, label) ->
-                        FilterChip(settings.language == key, { onSave(settings.copy(language = key)) }, label = { Text(label) })
-                    }
-                }
-            }
-            SettingsGroup(localized("Location", "অবস্থান")) {
-                Text(localized("District used for Karachi/Hanafi calculation", "করাচি/হানাফি হিসাবের জন্য জেলা"), style = MaterialTheme.typography.bodySmall)
-                var districtMenu by remember { mutableStateOf(false) }
-                Box {
-                    OutlinedButton(onClick = { districtMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                        Text(districtName(settings.district, settings.language), modifier = Modifier.weight(1f))
-                        Icon(Icons.Default.ExpandMore, localized("Choose district", "জেলা বেছে নিন"))
-                    }
-                    DropdownMenu(districtMenu, { districtMenu = false }) {
-                        Districts.all.keys.sorted().forEach { district ->
-                            DropdownMenuItem(text = { Text(districtName(district, settings.language)) }, onClick = { districtMenu = false; onSave(settings.copy(district = district)) })
+    activePicker?.let { picker ->
+        val pickerTitle = when (picker) {
+            "theme" -> localized("Theme", "থিম")
+            "language" -> localized("Language", "ভাষা")
+            "sound" -> localized("Sound", "শব্দ")
+            else -> localized("Location", "অবস্থান")
+        }
+        AlertDialog(
+            onDismissRequest = { activePicker = null },
+            title = { Text(pickerTitle) },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                    when (picker) {
+                        "theme" -> listOf(
+                            "system" to localized("System", "সিস্টেম"),
+                            "light" to localized("Light", "লাইট"),
+                            "dark" to localized("Dark", "ডার্ক")
+                        ).forEach { (key, label) ->
+                            SettingsPickerOption(label, settings.theme == key) {
+                                onSave(settings.copy(theme = key))
+                                activePicker = null
+                            }
+                        }
+                        "language" -> listOf("en" to "English", "bn" to "বাংলা").forEach { (key, label) ->
+                            SettingsPickerOption(label, settings.language == key) {
+                                onSave(settings.copy(language = key))
+                                activePicker = null
+                            }
+                        }
+                        "sound" -> soundOptions.forEach { key ->
+                            SettingsPickerOption(soundStyleLabel(key, settings.language), settings.soundStyle == key) {
+                                onSave(settings.copy(soundStyle = key))
+                                previewPlayer?.release()
+                                previewPlayer = MediaPlayer.create(context, previewSoundResource(key))
+                                previewPlayer?.setOnCompletionListener { it.release(); previewPlayer = null }
+                                previewPlayer?.start()
+                                activePicker = null
+                            }
+                        }
+                        else -> {
+                            Districts.all.keys.sorted().forEach { district ->
+                                SettingsPickerOption(
+                                    districtName(district, settings.language),
+                                    settings.district == district
+                                ) {
+                                    onSave(settings.copy(district = district))
+                                    activePicker = null
+                                }
+                            }
+                            TextButton(
+                                onClick = useCurrentLocation,
+                                enabled = !findingLocation,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(if (findingLocation) localized("Finding location…", "অবস্থান খোঁজা হচ্ছে…") else localized("Use my location", "আমার অবস্থান ব্যবহার করুন"))
+                            }
+                            if (locationMessage.isNotEmpty()) {
+                                Text(locationMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
-                OutlinedButton(onClick = useCurrentLocation, enabled = !findingLocation, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (findingLocation) localized("Finding location…", "অবস্থান খোঁজা হচ্ছে…") else localized("Use my location", "আমার অবস্থান ব্যবহার করুন"))
-                }
-                if (locationMessage.isNotEmpty()) Text(locationMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            },
+            confirmButton = {
+                TextButton(onClick = { activePicker = null }) { Text(localized("Close", "বন্ধ করুন")) }
             }
-            SettingsGroup(localized("Notifications", "নোটিফিকেশন")) {
-                Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(localized("Live countdown refresh", "লাইভ কাউন্টডাউন আপডেট"), fontWeight = FontWeight.SemiBold); Text(localized("Update while the app is open", "অ্যাপ খোলা থাকলে আপডেট হবে"), style = MaterialTheme.typography.bodySmall) }; Switch(settings.live, { onSave(settings.copy(live = it)) }) }
-                Text(localized("Sound", "শব্দ"), fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    soundOptions.forEach { key ->
-                        val display = soundStyleLabel(key, settings.language)
-                        FilterChip(settings.soundStyle == key, { onSave(settings.copy(soundStyle = key)); previewPlayer?.release(); previewPlayer = MediaPlayer.create(context, previewSoundResource(key)); previewPlayer?.setOnCompletionListener { it.release(); previewPlayer = null }; previewPlayer?.start() }, label = { Text(display) })
-                    }
-                }
-                Text(localized("Tap a sound to preview it.", "শুনতে একটি শব্দে ট্যাপ করুন।"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        )
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(localized("Settings", "সেটিংস"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            SettingsGroup(localized("General", "সাধারণ")) {
+                SettingsChoiceRow(
+                    localized("Theme", "থিম"),
+                    localized(settings.theme.replaceFirstChar { it.uppercase() }, when (settings.theme) {
+                        "light" -> "লাইট"
+                        "dark" -> "ডার্ক"
+                        else -> "সিস্টেম"
+                    }),
+                    onClick = { activePicker = "theme" }
+                )
+                SettingsChoiceRow(
+                    localized("Language", "ভাষা"),
+                    if (settings.language == "bn") "বাংলা" else "English",
+                    onClick = { activePicker = "language" }
+                )
+                SettingsChoiceRow(
+                    localized("Location", "অবস্থান"),
+                    districtName(settings.district, settings.language),
+                    onClick = { activePicker = "location" }
+                )
             }
-            SettingsGroup(localized("Temporary overrides", "সাময়িক বিরতি")) {
+            SettingsGroup(localized("Reminders", "রিমাইন্ডার")) {
+                SettingsChoiceRow(
+                    localized("Sound", "শব্দ"),
+                    soundStyleLabel(settings.soundStyle, settings.language),
+                    onClick = { activePicker = "sound" }
+                )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(localized("Pause all reminders", "সব রিমাইন্ডার বিরতি"), fontWeight = FontWeight.SemiBold)
-                        Text(localized("Your per-prayer reminder settings are preserved.", "প্রতি ওয়াক্তের সেটিংস অপরিবর্তিত থাকবে।"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(localized("Pause all reminders", "সব রিমাইন্ডার বিরতি"), fontWeight = FontWeight.Medium)
                     }
                     Switch(settings.remindersPaused, { onSave(settings.copy(remindersPaused = it)) })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(localized("Pause automatic phone modes", "স্বয়ংক্রিয় ফোন মোড বিরতি"), fontWeight = FontWeight.SemiBold)
-                        Text(localized("Temporarily stop Silent, Vibrate and DND during prayers.", "নামাজের সময় সাইলেন্ট, ভাইব্রেট ও DND সাময়িকভাবে বন্ধ থাকবে।"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(localized("Pause automatic phone modes", "স্বয়ংক্রিয় ফোন মোড বিরতি"), fontWeight = FontWeight.Medium)
                     }
                     Switch(settings.phoneModesPaused, { onSave(settings.copy(phoneModesPaused = it)) })
                 }
             }
-            SettingsGroup(localized("Data restore", "ডেটা ব্যাকআপ ও পুনরুদ্ধার")) {
-                Text(
-                    localized("Back up Jamaat times, reminders, phone modes, overrides, theme, language and location settings.", "জামাতের সময়, রিমাইন্ডার, ফোন মোড, সাময়িক বিরতি, থিম, ভাষা ও অবস্থানের সেটিংস ব্যাকআপ করুন।"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedButton(
-                    onClick = { exportBackupLauncher.launch("namaz-time-backup.json") },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(localized("Export backup", "ব্যাকআপ রপ্তানি")) }
-                OutlinedButton(
-                    onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/plain")) },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text(localized("Restore from backup", "ব্যাকআপ থেকে পুনরুদ্ধার")) }
+            SettingsGroup(localized("Backup", "ব্যাকআপ")) {
+                SettingsActionRow(localized("Export backup", "ব্যাকআপ রপ্তানি")) {
+                    exportBackupLauncher.launch("namaz-time-backup.json")
+                }
+                SettingsActionRow(localized("Restore backup", "ব্যাকআপ পুনরুদ্ধার")) {
+                    importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
+                }
                 if (backupMessage.isNotEmpty()) {
                     Text(
                         backupMessage,
@@ -1071,20 +1117,23 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
                     )
                 }
             }
-            SettingsGroup(localized("Permissions", "অনুমতি")) {
-                if (Build.VERSION.SDK_INT >= 33) {
+            val missingPermissions = (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission) ||
+                (Build.VERSION.SDK_INT >= 31 && !hasExactAlarmAccess) ||
+                !hasDndAccess || !hasLocationPermission
+            if (missingPermissions) SettingsGroup(localized("Permissions", "অনুমতি")) {
+                if (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission) {
                     PermissionStatusRow(
                         title = localized("Notifications", "নোটিফিকেশন"),
                         enabled = hasNotificationPermission,
-                        actionLabel = localized("Grant", "অনুমতি দিন"),
+                        actionLabel = localized("Allow", "অনুমতি দিন"),
                         onClick = { notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
                     )
                 }
-                if (Build.VERSION.SDK_INT >= 31) {
+                if (Build.VERSION.SDK_INT >= 31 && !hasExactAlarmAccess) {
                     PermissionStatusRow(
                         title = localized("Exact alarms", "সঠিক সময়ের অ্যালার্ম"),
                         enabled = hasExactAlarmAccess,
-                        actionLabel = localized("Grant", "অনুমতি দিন"),
+                        actionLabel = localized("Allow", "অনুমতি দিন"),
                         onClick = {
                             val packageUri = Uri.parse("package:${context.packageName}")
                             val launched = runCatching {
@@ -1096,15 +1145,23 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
                         }
                     )
                 }
-                PermissionStatusRow(
-                    title = localized("Do Not Disturb access", "ডু নট ডিস্টার্ব অনুমতি"),
-                    enabled = hasDndAccess,
-                    actionLabel = localized("Grant", "অনুমতি দিন"),
-                    onClick = { dndSettingsLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
-                )
+                if (!hasDndAccess) {
+                    PermissionStatusRow(
+                        title = localized("Do Not Disturb access", "ডু নট ডিস্টার্ব অনুমতি"),
+                        enabled = hasDndAccess,
+                        actionLabel = localized("Allow", "অনুমতি দিন"),
+                        onClick = { dndSettingsLauncher.launch(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) }
+                    )
+                }
+                if (!hasLocationPermission) {
+                    PermissionStatusRow(
+                        title = localized("Location", "অবস্থান"),
+                        enabled = hasLocationPermission,
+                        actionLabel = localized("Allow", "অনুমতি দিন"),
+                        onClick = { locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+                    )
+                }
             }
-            Text(localized("Changes save automatically.", "পরিবর্তন স্বয়ংক্রিয়ভাবে সংরক্ষিত হয়।"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onClick = onDismiss, modifier = Modifier.fillMaxWidth()) { Text(localized("Done", "সম্পন্ন")) }
         }
     }
 }
@@ -1112,6 +1169,40 @@ fun SettingsSheet(context: Context, settings: AppSettings, onDismiss: () -> Unit
 @Composable
 private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(shape = RoundedCornerShape(28.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) { Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) { Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold); content() } }
+}
+
+@Composable
+private fun SettingsChoiceRow(title: String, value: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+        Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SettingsActionRow(title: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+        Icon(Icons.Default.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun SettingsPickerOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Text(label, modifier = Modifier.padding(start = 8.dp))
+    }
 }
 
 private fun previewSoundResource(style: String): Int = when (style) { "bell" -> R.raw.prayer_bell_26; "tone" -> R.raw.prayer_tone_26; "reminder" -> R.raw.prayer_reminder_long; else -> R.raw.prayer_bell_15 }
